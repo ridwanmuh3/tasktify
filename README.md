@@ -13,8 +13,45 @@ Both profiles emit `FN-DSA-512` tokens. Precomputation is internal state, not a 
 
 ## Architecture
 
-```
-Client -> Caddy -> Gateway (:3000) -> Auth (:3001) / Todo (:3002) -> PostgreSQL
+```mermaid
+flowchart LR
+    subgraph Clients
+        Client["Client"]
+        K6["k6 Benchmark"]
+    end
+
+    Caddy["Caddy\nReverse Proxy"]
+
+    subgraph Gateway
+        GW["Gateway\n:3000\nHTTP/Fiber\nJWT Verify"]
+        GWPre["Gateway (Precomputed)\n:5001"]
+        GWOrig["Gateway (Original)\n:5002"]
+    end
+
+    subgraph Services
+        Auth["Auth Service\n:3001\ngRPC\nRegister / Sign-In\nJWT Signing"]
+        Todo["Todo Service\n:3002\ngRPC\nTask CRUD"]
+    end
+
+    DB[("PostgreSQL\n18-alpine")]
+
+    subgraph Shared
+        Pkg["backend/pkg\nJWT / FN-DSA\nKey Loaders"]
+    end
+
+    Client --> Caddy
+    K6 -->|isolated instances| GWPre
+    K6 -->|isolated instances| GWOrig
+    Caddy --> GW
+    GW --> Auth
+    GW --> Todo
+    GWPre --> Auth
+    GWOrig --> Todo
+    Auth --> DB
+    Todo --> DB
+    Auth -.-> Pkg
+    Todo -.-> Pkg
+    GW -.-> Pkg
 ```
 
 Benchmark: k6 hits isolated gateway instances on `:5001` and `:5002`.
