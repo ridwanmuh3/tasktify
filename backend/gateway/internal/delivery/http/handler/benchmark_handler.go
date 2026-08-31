@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/ridwanmuh3/tasktify/pkg/config"
 	"github.com/ridwanmuh3/tasktify/pkg/utils/jwtutils"
 
 	"github.com/ridwanmuh3/tasktify/gateway/internal/model"
@@ -26,10 +27,7 @@ type BenchmarkHandler struct {
 	benchmarkConfigs map[string]*jwtutils.AlgConfig
 }
 
-const (
-	bytesPerKB       = 1024.0
-	pureSigningInput = "tasktify-fndsa-pure-signing-benchmark-message-v1"
-)
+const pureSigningInput = "tasktify-fndsa-pure-signing-benchmark-message-v1"
 
 // cpuMonitor samples process-wide CPU utilization every 100 ms via /proc/self/stat.
 // /proc/self/stat utime+stime always sums all threads — reliable in containers.
@@ -124,13 +122,13 @@ func readMemoryRSSFromStatmKB() float64 {
 	if err != nil {
 		return readMemoryRSSFallbackKB()
 	}
-	return pages * float64(os.Getpagesize()) / bytesPerKB
+	return pages * float64(os.Getpagesize()) / config.BytesPerKB
 }
 
 func readMemoryRSSFallbackKB() float64 {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	return float64(m.Sys) / bytesPerKB
+	return config.BytesToKB(m.Sys)
 }
 
 func NewBenchmarkHandler(
@@ -462,7 +460,7 @@ func (h *BenchmarkHandler) signBenchmarkToken(algorithm string, email string, to
 	t0 := time.Now()
 	token, err := h.benchmarkJWT.Sign(payload)
 	elapsed := time.Since(t0)
-	signMs := durationToMs(elapsed)
+	signMs := config.DurationToMs(elapsed)
 	cpuOpAfter := readCPUTicks()
 
 	if err != nil {
@@ -494,7 +492,7 @@ func (h *BenchmarkHandler) signPure(algorithm string, usePerOpCPU bool) (float64
 	t0 := time.Now()
 	_, err := cfg.Method.Sign(pureSigningInput, cfg.SignKey)
 	elapsed := time.Since(t0)
-	signMs := durationToMs(elapsed)
+	signMs := config.DurationToMs(elapsed)
 	cpuOpAfter := readCPUTicks()
 
 	if err != nil {
@@ -534,9 +532,9 @@ func benchmarkRuntimeStats(
 	}
 
 	return BenchmarkRuntimeStats{
-		MemoryAllocKB:      bytesToKB(memAfter.HeapAlloc),
-		MemoryAllocDeltaKB: bytesToKB(memAfter.TotalAlloc - memBefore.TotalAlloc),
-		MemorySysKB:        bytesToKB(memAfter.Sys),
+		MemoryAllocKB:      config.BytesToKB(memAfter.HeapAlloc),
+		MemoryAllocDeltaKB: config.BytesToKB(memAfter.TotalAlloc - memBefore.TotalAlloc),
+		MemorySysKB:        config.BytesToKB(memAfter.Sys),
 		MemoryRSSKB:        readMemoryRSSKB(),
 		CPUTimeMs:          float64(cpuDelta) * 10.0,
 		CPUPct:             cpuPct,
@@ -559,14 +557,6 @@ func combineBenchmarkStats(accessStats, refreshStats BenchmarkRuntimeStats) Benc
 		CPUPct:             cpuPct,
 		GCOccurred:         accessStats.GCOccurred || refreshStats.GCOccurred,
 	}
-}
-
-func durationToMs(d time.Duration) float64 {
-	return float64(d.Nanoseconds()) / float64(time.Millisecond)
-}
-
-func bytesToKB(v uint64) float64 {
-	return float64(v) / bytesPerKB
 }
 
 func computeTimingStats(timings []float64) TimingStats {

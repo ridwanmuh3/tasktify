@@ -10,13 +10,15 @@ import (
 	"todo-service/internal/config"
 	"todo-service/internal/delivery/grpc/interceptor"
 	"todo-service/internal/entity"
+
+	pkgconfig "github.com/ridwanmuh3/tasktify/pkg/config"
 )
 
 func main() {
-	viperConfig := config.NewViper()
-	log := config.NewLogger(viperConfig)
-	db := config.NewDB(viperConfig, log)
-	validate := config.NewValidator(viperConfig)
+	viperConfig := pkgconfig.NewViper()
+	log := pkgconfig.NewLogger(viperConfig)
+	db := pkgconfig.NewDB(viperConfig, log)
+	validate := pkgconfig.NewValidator()
 	srv := grpc.NewServer(
 		grpc.UnaryInterceptor(interceptor.AuthInterceptor),
 		grpc.KeepaliveParams(keepalive.ServerParameters{
@@ -50,9 +52,9 @@ func main() {
 	}
 
 	log.Infof("todo-service gRPC server listening on :%s", grpcPort)
+	defer log.Sync()
+
 	if err := srv.Serve(lst); err != nil {
 		log.Fatalf("failed to serve grpc server: %v", err)
 	}
-
-	defer log.Sync()
 }

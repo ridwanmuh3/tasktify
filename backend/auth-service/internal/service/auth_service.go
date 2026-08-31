@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
+	"github.com/ridwanmuh3/tasktify/pkg/config"
 	"github.com/ridwanmuh3/tasktify/pkg/utils/jwtutils"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
@@ -38,8 +39,6 @@ var runtimeStatsState struct {
 	lastWall time.Time
 	lastCPU  float64
 }
-
-const bytesPerKB = 1024.0
 
 type AuthService struct {
 	db             *gorm.DB
@@ -143,7 +142,7 @@ func (s *AuthService) signTokenPair(user *entity.User, algorithm string) (string
 		Algorithm: algorithm,
 		TokenUse:  jwtutils.TokenUseAccess,
 	})
-	timings.AccessTokenMs = durationToMs(time.Since(accessStart))
+	timings.AccessTokenMs = config.DurationToMs(time.Since(accessStart))
 	if err != nil {
 		return "", "", timings, fmt.Errorf("sign access token: %w", err)
 	}
@@ -155,7 +154,7 @@ func (s *AuthService) signTokenPair(user *entity.User, algorithm string) (string
 		Algorithm: algorithm,
 		TokenUse:  jwtutils.TokenUseRefresh,
 	})
-	timings.RefreshTokenMs = durationToMs(time.Since(refreshStart))
+	timings.RefreshTokenMs = config.DurationToMs(time.Since(refreshStart))
 	timings.TotalMs = timings.AccessTokenMs + timings.RefreshTokenMs
 	if err != nil {
 		return "", "", timings, fmt.Errorf("sign refresh token: %w", err)
@@ -177,8 +176,8 @@ func collectRuntimeStats() RuntimeStats {
 	runtime.ReadMemStats(&mem)
 
 	stats := RuntimeStats{
-		MemoryAllocKB: bytesToKB(mem.Alloc),
-		MemorySysKB:   bytesToKB(mem.Sys),
+		MemoryAllocKB: config.BytesToKB(mem.Alloc),
+		MemorySysKB:   config.BytesToKB(mem.Sys),
 	}
 
 	now := time.Now()
@@ -209,10 +208,4 @@ func readGoCPUSeconds() float64 {
 	return samples[0].Value.Float64()
 }
 
-func durationToMs(d time.Duration) float64 {
-	return float64(d.Nanoseconds()) / float64(time.Millisecond)
-}
 
-func bytesToKB(v uint64) float64 {
-	return float64(v) / bytesPerKB
-}

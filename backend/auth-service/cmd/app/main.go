@@ -9,21 +9,21 @@ import (
 
 	"auth-service/internal/config"
 	"auth-service/internal/entity"
+
+	pkgconfig "github.com/ridwanmuh3/tasktify/pkg/config"
 )
 
 func main() {
-	viperConfig := config.NewViper()
-	log := config.NewLogger(viperConfig)
-	db := config.NewDB(viperConfig, log)
-	validate := config.NewValidator(viperConfig)
+	viperConfig := pkgconfig.NewViper()
+	log := pkgconfig.NewLogger(viperConfig)
+	db := pkgconfig.NewDB(viperConfig, log)
+	validate := pkgconfig.NewValidator()
 	srv := grpc.NewServer(
 		grpc.KeepaliveParams(keepalive.ServerParameters{
-			// Send pings every 30s of inactivity to keep connection alive under sustained load.
 			Time:    30 * time.Second,
 			Timeout: 10 * time.Second,
 		}),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
-			// Allow client pings even without active streams (benchmark idle periods).
 			MinTime:             5 * time.Second,
 			PermitWithoutStream: true,
 		}),
@@ -50,9 +50,9 @@ func main() {
 	}
 
 	log.Infof("auth-service gRPC server listening on :%s", grpcPort)
+	defer log.Sync()
+
 	if err := srv.Serve(lst); err != nil {
 		log.Fatalf("failed to serve grpc server: %v", err)
 	}
-
-	defer log.Sync()
 }

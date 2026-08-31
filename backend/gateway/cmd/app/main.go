@@ -4,12 +4,13 @@ import (
 	"fmt"
 
 	"github.com/ridwanmuh3/tasktify/gateway/internal/config"
+	pkgconfig "github.com/ridwanmuh3/tasktify/pkg/config"
 )
 
 func main() {
-	viperConfig := config.NewViper()
-	log := config.NewLogger(viperConfig)
-	validate := config.NewValidator(viperConfig)
+	viperConfig := pkgconfig.NewViper()
+	log := pkgconfig.NewLogger(viperConfig)
+	validate := pkgconfig.NewValidator()
 	app := config.NewFiber(viperConfig)
 
 	// gRPC client connections ke backend services
@@ -30,9 +31,9 @@ func main() {
 
 	appPort := viperConfig.GetInt("APP_PORT")
 	log.Infof("gateway listening on :%d", appPort)
+	defer log.Sync()
+
 	if err := app.Listen(fmt.Sprintf(":%d", appPort)); err != nil {
 		log.Fatalf("failed to start gateway: %v", err)
 	}
-
-	defer log.Sync()
 }

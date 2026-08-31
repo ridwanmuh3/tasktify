@@ -1,10 +1,7 @@
 package config
 
 import (
-	"strings"
-
 	"github.com/go-playground/validator/v10"
-	"github.com/ridwanmuh3/tasktify/pkg/utils/jwtutils"
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -15,6 +12,8 @@ import (
 	"auth-service/internal/model"
 	"auth-service/internal/repository"
 	"auth-service/internal/service"
+
+	pkgconfig "github.com/ridwanmuh3/tasktify/pkg/config"
 )
 
 type BootstrapConfig struct {
@@ -25,68 +24,27 @@ type BootstrapConfig struct {
 	Config     *viper.Viper
 }
 
-// Supported algorithms for multi-algorithm JWT signing.
-// HS256/RS256/ES256 are classical baselines kept alongside the PQC profiles
-// for the adversarial + performance comparison (thesis defense requirement).
-var supportedAlgorithms = []string{
-	"FN-DSA-512",
-	"FN-DSA-Precomputed-512",
-	"Falcon-512",
-	"Falcon-Precomputed-512",
-	"HS256",
-	"RS256",
-	"ES256",
-	"EdDSA",
-}
-
-func Bootstrap(config *BootstrapConfig) {
-	keysDir := config.Config.GetString("KEYS_DIR")
+func Bootstrap(cfg *BootstrapConfig) {
+	keysDir := cfg.Config.GetString("KEYS_DIR")
 	if keysDir == "" {
 		keysDir = "./keys"
 	}
 
-	defaultAlg := config.Config.GetString("JWT_DEFAULT_ALG")
-	if defaultAlg == "" {
-		defaultAlg = "FN-DSA-Precomputed-512"
-	}
-
-	// Determine which algorithms to load.
-	// JWT_ALLOWED_ALGS narrows the set (useful for benchmark services that only
-	// need one algorithm). Falls back to the full supportedAlgorithms list.
-	// Use GetString+Split because viper AutomaticEnv doesn't split comma-separated env vars.
-	var algsToLoad []string
-	if raw := config.Config.GetString("JWT_ALLOWED_ALGS"); raw != "" {
-		algsToLoad = strings.Split(raw, ",")
-	}
-	if len(algsToLoad) == 0 {
-		algsToLoad = supportedAlgorithms
-	}
-
-	// Load all algorithm configurations (sign mode = true for auth-service)
-	algConfigs, err := jwtutils.LoadAllAlgConfigs(keysDir, algsToLoad, true)
-	if err != nil {
-		config.Log.Fatalf("failed to load algorithm configs: %v", err)
-	}
-
-	issuer := config.Config.GetString("JWT_ISSUER")
-	audience := config.Config.GetString("JWT_AUDIENCE")
-	duration := config.Config.GetInt("JWT_TOKEN_DURATION")
-
-	// Multi-algorithm JWT utility
-	jwtUtil := jwtutils.NewMultiAlgJwtUtil(issuer, audience, duration, defaultAlg, algConfigs)
+	algs := pkgconfig.AllowedAlgs(cfg.Config)
+	jwtUtil := pkgconfig.InitJwtUtil(cfg.Config, cfg.Log, keysDir, algs, true)
 
 	// repositories
 	userRepository := repository.NewUserRepository()
 
 	// services
-	authService := service.NewAuthService(config.DB, config.Validate, config.Log, userRepository, jwtUtil)
-	userService := service.NewUserService(config.DB, config.Validate, config.Log, userRepository)
+	authService := service.NewAuthService(cfg.DB, cfg.Validate, cfg.Log, userRepository, jwtUtil)
+	userService := service.NewUserService(cfg.DB, cfg.Validate, cfg.Log, userRepository)
 
 	// gRPC servers
-	authServer := server.NewAuthServer(config.Log, authService)
-	userServer := server.NewUserServer(config.Log, userService)
+	authServer := server.NewAuthServer(cfg.Log, authService)
+	userServer := server.NewUserServer(cfg.Log, userService)
 
-	model.RegisterAuthServiceServer(config.GrpcServer, authServer)
-	model.RegisterUserServiceServer(config.GrpcServer, userServer)
-	reflection.Register(config.GrpcServer)
+	model.RegisterAuthServiceServer(cfg.GrpcServer, authServer)
+	model.RegisterUserServiceServer(cfg.GrpcServer, userServer)
+	reflection.Register(cfg.GrpcServer)
 }

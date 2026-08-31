@@ -22,16 +22,16 @@ type BootstrapConfig struct {
 	Config     *viper.Viper
 }
 
-func Bootstrap(config *BootstrapConfig) {
+func Bootstrap(cfg *BootstrapConfig) {
 	// repositories
 	taskRepository := repository.NewTaskRepository()
 
 	// services
-	taskService := service.NewTaskService(config.DB, config.Validate, config.Log, taskRepository)
+	taskService := service.NewTaskService(cfg.DB, cfg.Validate, cfg.Log, taskRepository)
 
 	// gRPC Server
-	taskServer := server.NewTaskServer(config.Log, taskService)
+	taskServer := server.NewTaskServer(cfg.Log, taskService)
 
-	model.RegisterTaskServiceServer(config.GrpcServer, taskServer)
-	reflection.Register(config.GrpcServer)
+	model.RegisterTaskServiceServer(cfg.GrpcServer, taskServer)
+	reflection.Register(cfg.GrpcServer)
 }

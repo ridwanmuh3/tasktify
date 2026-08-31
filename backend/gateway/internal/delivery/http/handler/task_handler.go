@@ -6,6 +6,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"go.uber.org/zap"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -38,11 +39,11 @@ func grpcToHTTPError(err error) *fiber.Error {
 		return fiber.NewError(fiber.StatusInternalServerError, "internal server error")
 	}
 	switch st.Code() {
-	case 3: // InvalidArgument
+	case codes.InvalidArgument:
 		return fiber.NewError(fiber.StatusBadRequest, st.Message())
-	case 5: // NotFound
+	case codes.NotFound:
 		return fiber.NewError(fiber.StatusNotFound, st.Message())
-	case 16: // Unauthenticated
+	case codes.Unauthenticated:
 		return fiber.NewError(fiber.StatusUnauthorized, st.Message())
 	default:
 		return fiber.NewError(fiber.StatusInternalServerError, st.Message())
