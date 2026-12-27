@@ -27,8 +27,8 @@ NS_PER_MS = 1_000_000.0
 BYTES_PER_KB = 1024.0
 
 VARIANT_NOTES = {
-    "A0_Original": "Original: decode key, recompute G/hash, FFT basis, Gram, LDL tree during sign.",
-    "A1_KeyMaterialDetached": "A0 + detach private-key decode, G recomputation, verifying-key hash.",
+    "A0_Original": "Original (28f1687b): decode key, recompute G/H(f,g), FFT basis, Gram, LDL tree during sign.",
+    "A1_KeyMaterialDetached": "A0 + detach private-key decode, G recomputation, H(f,g) hedging digest.",
     "A2_FFTBasisDetached": "A1 + detach FFT basis b00/b01/b10/b11.",
     "A3_GramDetached": "A2 + detach Gram matrix.",
     "A4_LDLTreeDetached": "A3 + detach LDL tree (production PrecomputedSigner).",

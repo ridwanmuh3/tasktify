@@ -59,21 +59,21 @@ Nilai berikut diambil langsung dari kode dan dipakai di seluruh dokumen.
 |---|---|---|---|
 | Derajat n | 512 | 1024 | — |
 | Ukuran *verifying key* | 897 B | 1793 B | `util.go:VerifyingKeySize` |
-| Ukuran *signing key* | 1281 B | 2305 B | `util.go:SigningKeySize` |
+| Ukuran *signing key* | 1345 B | 2369 B | `util.go:SigningKeySize` (termasuk 64 B `hashed_vk`) |
 | Ukuran signature | 666 B | 1280 B | `util.go:SignatureSize` |
 | Batas norma kuadrat β² (`sqbeta`) | 34 034 726 | 70 265 242 | `mq.go:268` |
 | Byte header signature | `0x30 \| logn` | `0x30 \| logn` | `vrfy.go:verify_inner` |
 | Panjang nonce | 40 B (`sig[1:41]`) | 40 B | `vrfy.go:verify_inner` |
 
-Ukuran kunci dan signature pada tabel di atas sama dengan Falcon-512 dan Falcon-1024 pada spesifikasi Round-3 [7].
+Ukuran kunci publik (897/1793 B) dan signature (666/1280 B) mengikuti spesifikasi putative FN-DSA (`pornin/go-fn-dsa@28f1687b`, 2026-12-24), sedangkan ukuran *signing key* bertambah 64 B (1345/2369 B) karena menyimpan `hashed_vk` di akhir kunci dan kunci publik `h` disimpan dalam format NTT *little-endian*.
 
 Struktur algoritma `Verify` (`vrfy.go`), yang menjadi objek seluruh uji adversarial di §5:
 
 1. Validasi *header nibble* kunci (`0x0_`) dan signature (`0x3_`), kecocokan `logn` keduanya, rentang `logn` yang diizinkan, dan panjang buffer eksak. Kegagalan mana pun → `false`.
-2. Dekode kunci publik `h` (`modq_decode`) dan `s2` (`comp_decode`, format terkompresi). Kegagalan dekode → `false`.
-3. Hitung `c = hash_to_point(nonce, H(vkey), ctx, id, data)`.
-4. Hitung `s1 = c − s2·h` di ring ℤq[x]/(xⁿ+1), q = 12289.
-5. Terima **jika dan hanya jika** `‖s1‖² + ‖s2‖² ≤ sqbeta[logn]`, dengan pemeriksaan luapan `norm1 < −norm2` mendahului penjumlahan.
+2. Hitung *message representative* `mu` 64 B via `ComputeMu(H(vkey), ctx, id, data)` (atau gunakan `data` 64 B langsung jika `id = 0xFFFFFFFF`).
+3. Dekode kunci publik `h` (`modq_decode`, sudah dalam domain NTT) dan `s2` (`comp_decode`, format terkompresi). Kegagalan dekode → `false`.
+4. Hitung `c = hash_to_point(nonce, mu)` dan `s1 = c − s2·h` di ring ℤq[x]/(xⁿ+1), q = 12289.
+5. Terima **jika dan hanya jika** norma $L_\infty$ `s1` memenuhi `b_inf = 840` (`mqpoly_sqnorm_binf`) dan `‖s1‖² + ‖s2‖² ≤ sqbeta[logn]`, dengan pemeriksaan luapan `norm1 <= ^norm2` mendahului penjumlahan.
 
 Langkah 5 adalah kriteria penerimaan Falcon [7]; langkah 3 adalah titik pengikatan konteks domain (§5.3).
 
@@ -86,22 +86,21 @@ Langkah 5 adalah kriteria penerimaan Falcon [7]; langkah 3 adalah titik pengikat
 `TestFNDSA_KAT` (`backend/pkg/fndsa/fndsa_test.go:180`) menguji rantai penuh *keygen → sign → verify* secara deterministik. Untuk vektor ke-*j* pada derajat 2^logn:
 
 ```
-seed1 = 0x00 ‖ logn ‖ j        (logn 1 byte; j 4 byte little-endian)
-seed2 = 0x01 ‖ logn ‖ j
+seed = logn ‖ j                (logn 1 byte; j 4 byte little-endian)
 
-seed_kgen  = SHAKE256(seed1) → 32 byte
-(sk, vk)   = KeyGen(logn, seed_kgen)
+SHAKE256(seed) → seed_kgen (32 byte) ‖ seed_sign (40 byte)
+(sk, vk)       = KeyGen(logn, seed_kgen)
 
 ctx = "domain" (6 byte)
 msg = "message" (7 byte)
 id  = 0 (raw) jika j genap; crypto.SHA3_256 dengan msg ← SHA3-256(msg) jika j ganjil
 
-sig = sign_inner_seeded(logn, seed2, sk, ctx, id, msg)
+sig = Sign/SignWeak(bytes.NewReader(seed_sign), sk, ctx, id, msg)
 
 KAT[j] =? SHA3-256(sk ‖ vk ‖ sig)
 ```
 
-Determinisme diperoleh dengan mengganti seluruh sumber acak: `KeyGen` menerima `bytes.Reader` atas seed tetap, dan penandatanganan memakai `sign_inner_seeded` yang menurunkan nonce serta *randomness* sampler Gaussian dari `seed2`. Setiap vektor juga diverifikasi ulang dengan `Verify`/`VerifyWeak` sebelum digest dibandingkan, sehingga kegagalan digest dapat dibedakan dari kegagalan verifikasi.
+Determinisme diperoleh dengan mengganti seluruh sumber acak: `KeyGen` menerima `bytes.Reader` atas `seed_kgen`, dan penandatanganan (`Sign`/`SignWeak` maupun `PrecomputedSigner.Sign`) menerima `bytes.Reader` atas `seed_sign` yang di-*hedge* bersama `H(f,g)` dan `mu` untuk menurunkan nonce serta *randomness* sampler Gaussian. Setiap vektor juga diverifikasi ulang dengan `Verify`/`VerifyWeak` sebelum digest dibandingkan, sehingga kegagalan digest dapat dibedakan dari kegagalan verifikasi.
 
 Digest mencakup **sk ‖ vk ‖ sig** sekaligus. Konsekuensinya, satu perbandingan menutup tiga jalur: pembangkitan kunci, pengkodean kunci, dan penandatanganan. Kelemahan konstruksi ini adalah **lokalisasi kegagalan yang buruk** — digest yang tidak cocok tidak menunjukkan komponen mana yang berubah. Itulah alasan KAT tingkat komponen di §4.3 tetap dipertahankan.
 
@@ -122,10 +121,10 @@ Selain KAT end-to-end, `pkg/fndsa` memuat vektor referensi per komponen. Seluruh
 |---|---|---|---|
 | `TestKeygenRef` | Digest SHA-256 atas koefisien (f, g, F, G) hasil `keygen_inner` untuk seed `"test<i>"` | 100 seed × 3 derajat (256/512/1024) = **300** | `kgen_test.go:62` |
 | `TestKeygenSelf` | Invarian aljabar NTRU `f·G − g·F ≡ 12289 (mod xⁿ+1)` dan rentang koefisien | 10 seed × 9 derajat | `kgen_test.go:42` |
-| `TestVerifyOrig512` / `TestVerifyOrig1024` | Verifikasi triplet (pk, msg, sig) pada **format Falcon asli** (`id = 0xFFFFFFFF`, tanpa pencampuran ctx/H(vk)), plus penolakan seluruh *bit-flip* signature pada vektor pertama | 5 triplet per derajat; ~5 328 dan ~10 240 verifikasi *bit-flip* | `vrfy_test.go:9` |
-| `TestSampler` | Keluaran sampler Gaussian terhadap vektor yang dibangkitkan implementasi C referensi | 1 vektor | `sign_sampler_test.go:15` |
-| `TestSignCore` | `sign_core` atas basis trapdoor tetap dan seed tetap | 1 vektor | `sign_core_test.go:9` |
-| `TestSign` | Signature FN-DSA-512 *bit-exact* dari seed konstan `0x54…` | 1 vektor | `sign_test.go:8` |
+| `TestVerify` | Verifikasi triplet (pk, msg, sig) putative FN-DSA plus penolakan *bit-flip* | 1 triplet FN-DSA-512 + *bit-flip* | `vrfy_test.go` |
+| `TestSampler` | Keluaran sampler Gaussian terhadap vektor yang dibangkitkan implementasi C referensi | 1 vektor | `sign_sampler_test.go` |
+| `TestCodec` | Pengkodean/dekodean *little-endian* `modq`, `trim_i8`, dan `comp_encode/decode` (termasuk batas *bounds fix* commit `28f1687b`) | multi-vektor | `codec_test.go` |
+| `TestSign` / `TestSignExtMu` | Signature FN-DSA-512 *bit-exact* (raw & external `mu` 64 B) | 2 vektor | `sign_test.go` |
 
 `TestVerifyOrig*` penting secara metodologis: `id = 0xFFFFFFFF` memaksa `hash_to_point` mengambil cabang **Falcon asli** (`util.go:79-81`) yang hanya menyerap `nonce ‖ data`, tanpa `H(vkey)`, tanpa `ctx`, dan tanpa OID pra-hash. Uji ini karenanya memvalidasi verifier terhadap format signature Falcon Round-3 [7], bukan terhadap varian ber-konteks yang dipakai Tasktify.
 
@@ -136,11 +135,11 @@ Poin ini wajib dinyatakan dalam naskah dan **tidak boleh dilewati**.
 1. **Vektor KAT di repositori ini bukan vektor uji resmi NIST untuk FIPS 206.** Vektor pada `fndsa_test.go`, `kgen_test.go`, dan `vrfy_test.go` adalah vektor internal implementasi; komentar pada `sign_sampler_test.go:16-17` menyatakan eksplisit bahwa vektor sampler "was generated with the C implementation". Konsekuensinya, kecocokan digest membuktikan **kesesuaian silang dengan implementasi referensi keluarga yang sama**, bukan kesesuaian dengan standar NIST.
 2. **Implementasi ini secara eksplisit menyatakan dirinya spekulatif.** `doc.go:3-8`: *"FN-DSA is currently being specified by NIST … This implementation is a prospective guess on what FN-DSA will look like. When the (draft) standard is published, this code will be adjusted, very probably breaking backward compatibility."* Naskah harus memposisikan implementasi sebagai **profil eksperimen pra-standar**, bukan implementasi FIPS 206.
 3. **Status FIPS 206 harus diverifikasi ulang saat publikasi.** Catatan status pada `docs/skenario-pengujian.md` §15 [7] menyatakan Initial Public Draft belum terbit ke URL publik stabil per akhir 2025. Status ini dapat berubah; verifikasi ke sumber NIST wajib dilakukan sebelum naskah difinalkan. Bila FIPS 206 telah terbit, seluruh klaim *conformance* harus diuji ulang terhadap vektor resminya, dan hasil pada dokumen ini diturunkan statusnya menjadi *conformance* terhadap Falcon Round-3 [7] semata.
-4. **Provenance *upstream* belum tercatat di repositori.** Tidak ada berkas LICENSE, `go.mod` *replace*, atau catatan versi yang mengidentifikasi asal `pkg/fndsa`. Untuk reproduktibilitas, URL dan *commit* sumber asli beserta ringkasan modifikasi lokal harus dicatat (lihat `docs/revisi-todo.md` P0 "Jelaskan library, commit, modifikasi kode").
+4. **Provenance *upstream* tercatat di repositori.** `backend/pkg/fndsa/LICENSE` (Unlicense) dan header `backend/pkg/fndsa/doc.go` mencatat asal kode dari `github.com/pornin/go-fn-dsa` commit `28f1687b0303fbaec82a37ef702be7e21eb77082` (2026-12-24), dengan ekstensi lokal `PrecomputedSigner` (`sign_precomputed.go`) dan suite conformance/ablation.
 
 ### 4.5 Nilai khusus KAT precomputed
 
-`TestFNDSA_Precomputed_KAT` (`fndsa_test.go:193`) menjalankan konstruksi §4.1 dengan `PrecomputedSigner.signSeeded` menggantikan `sign_inner_seeded`, lalu membandingkan terhadap **tabel KAT yang sama persis** (`kat_512`, `kat_1024`).
+`TestFNDSA_Precomputed_KAT` (`fndsa_test.go`) menjalankan konstruksi §4.1 dengan `PrecomputedSigner.Sign` menggantikan `Sign`, lalu membandingkan terhadap **tabel KAT yang sama persis** (`kat_512`, `kat_1024`).
 
 Ini adalah bukti terkuat yang tersedia bagi optimasi yang diusulkan: pada seed, kunci, konteks, dan pesan yang identik, *signer* precomputed menghasilkan **byte signature yang identik** dengan *signer* dinamis. Precomputation karenanya terbukti **mempertahankan semantik (*semantics-preserving*)** pada seluruh 20 vektor tersebut — bukan sekadar "menghasilkan signature yang juga valid", melainkan menghasilkan signature yang sama.
 

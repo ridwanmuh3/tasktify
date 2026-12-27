@@ -39,7 +39,7 @@ func KeyGen(logn uint, rng io.Reader) (skey []byte, vkey []byte, err error) {
 	g := make([]int8, n)
 	F := make([]int8, n)
 	G := make([]int8, n)
-	tmp := make([]uint32, 6*n)
+	tmp := make([]uint32, 5*n)
 	tmp_fxr := make([]fxr, 5*(n>>1))
 	tmp_u16 := make([]uint16, 2*n)
 	keygen_inner(logn, seed[:], f, g, F, G, tmp, tmp_fxr, tmp_u16)
@@ -56,8 +56,15 @@ func keygen_inner(logn uint, seed []byte,
 	n := 1 << logn
 	pc := newSHAKE256prng(seed)
 	for {
-		// Sample f and g, both with odd parity.
+		// Sample f, with odd parity.
 		sample_f(logn, pc, f)
+
+		// f must be invertible modulo X^n+1 modulo q.
+		if !mqpoly_is_invertible(logn, f, tmp_u16) {
+			continue
+		}
+
+		// Sample g, with odd parity.
 		sample_f(logn, pc, g)
 
 		// Ensure that ||(g, -f)|| < 1.17*sqrt(q),
@@ -69,11 +76,6 @@ func keygen_inner(logn uint, seed []byte,
 			sn += xf*xf + xg*xg
 		}
 		if sn >= 16823 {
-			continue
-		}
-
-		// f must be invertible modulo X^n+1 modulo q.
-		if !mqpoly_is_invertible(logn, f, tmp_u16) {
 			continue
 		}
 
@@ -105,7 +107,8 @@ func encode_keypair(logn uint, f []int8, g []int8,
 	j := 1
 	j += trim_i8_encode(logn, f, nbits, skey[j:])
 	j += trim_i8_encode(logn, g, nbits, skey[j:])
-	_ = trim_i8_encode(logn, F, 8, skey[j:])
+	j += trim_i8_encode(logn, F, 8, skey[j:])
+	// Still need the hashed verifying key at the end of the signing key.
 
 	vkey = make([]byte, VerifyingKeySize(logn))
 	vkey[0] = byte(0x00 + logn)
@@ -116,8 +119,10 @@ func encode_keypair(logn uint, f []int8, g []int8,
 	mqpoly_int_to_ntt(logn, h)
 	mqpoly_int_to_ntt(logn, t1)
 	mqpoly_div_ntt(logn, h, t1)
-	mqpoly_ntt_to_int(logn, h)
 	mqpoly_int_to_ext(logn, h)
 	_ = modq_encode(logn, h, vkey[1:])
+
+	// We can now complete the signing key.
+	copy(skey[j:], HashedVrfyKeyFromVrfyKey(vkey))
 	return
 }

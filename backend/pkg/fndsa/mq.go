@@ -235,9 +235,10 @@ func mqpoly_is_invertible(logn uint, f []int8, tmp []uint16) bool {
 
 // Get the squared norm of a polynomial modulo q, assuming normalization
 // of coefficients into [-q/2,+q/2]. The polynomial can be in "ext" or
-// "int" representations. If the squared norm exceeds 2^31-1, then 2^32-1 is
+// "int" representations. If the squared norm exceeds 2^31-1, or one of
+// the coefficients exceeds the allowed L-infinity norm, then 2^32-1 is
 // is returned.
-func mqpoly_sqnorm(logn uint, a []uint16) uint32 {
+func mqpoly_sqnorm_binf(logn uint, a []uint16) uint32 {
 	n := 1 << logn
 	s := uint32(0)
 	sat := uint32(0)
@@ -247,6 +248,8 @@ func mqpoly_sqnorm(logn uint, a []uint16) uint32 {
 		y := int32(x - (m & q))
 		s += uint32(y * y)
 		sat |= s
+		sat |= uint32(b_inf - y)
+		sat |= uint32(b_inf + y)
 	}
 	return s | -(sat >> 31)
 }

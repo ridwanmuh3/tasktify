@@ -7,7 +7,7 @@ import (
 
 func TestSigningKeySize(t *testing.T) {
 	var expected = [11]int{
-		0, 0, 13, 25, 49, 97, 177, 353, 641, 1281, 2305,
+		0, 0, 77, 89, 113, 161, 241, 417, 705, 1345, 2369,
 	}
 	for logn := uint(2); logn <= 10; logn++ {
 		s := SigningKeySize(logn)

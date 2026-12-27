@@ -56,12 +56,12 @@ func TestPrecomputedSign(t *testing.T) {
 	data := []byte("test precomputed signer")
 
 	rng1 := bytes.NewReader(seed[:])
-	sig1, err := Sign(rng1, kat_512_skey, DOMAIN_NONE, 0, data)
+	sig1, err := Sign(rng1, kat_512_sk, DOMAIN_NONE, 0, data)
 	if err != nil {
 		t.Fatalf("baseline sign failed: %v", err)
 	}
 
-	ps, err := NewPrecomputedSigner(kat_512_skey)
+	ps, err := NewPrecomputedSigner(kat_512_sk)
 	if err != nil {
 		t.Fatalf("precompute failed: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestPrecomputedSign(t *testing.T) {
 	if !bytes.Equal(sig1, sig2) {
 		t.Fatalf("signatures differ between baseline and precomputed")
 	}
-	if !Verify(kat_512_vkey, DOMAIN_NONE, 0, data, sig2) {
+	if !Verify(kat_512_vk, DOMAIN_NONE, 0, data, sig2) {
 		t.Fatalf("precomputed signature verification failed")
 	}
 }
@@ -178,11 +178,17 @@ func TestPrecomputedSignReusableTree(t *testing.T) {
 				seed[i] = byte(i + j + int(logn))
 			}
 
-			sig1, err := sign_inner_seeded(logn, logn, seed[:], skey, DOMAIN_NONE, 0, data)
+			var sig1 []byte
+			var err error
+			if logn < 9 {
+				sig1, err = SignWeak(bytes.NewReader(seed[:]), skey, DOMAIN_NONE, 0, data)
+			} else {
+				sig1, err = Sign(bytes.NewReader(seed[:]), skey, DOMAIN_NONE, 0, data)
+			}
 			if err != nil {
 				t.Fatalf("baseline sign failed (logn=%d, msg=%d): %v", logn, j, err)
 			}
-			sig2, err := ps.signSeeded(seed[:], DOMAIN_NONE, 0, data)
+			sig2, err := ps.Sign(bytes.NewReader(seed[:]), DOMAIN_NONE, 0, data)
 			if err != nil {
 				t.Fatalf("precomputed sign failed (logn=%d, msg=%d): %v", logn, j, err)
 			}
@@ -231,7 +237,7 @@ func TestPrecomputedLDLTreeMatchesSamplerRecursion(t *testing.T) {
 				gram01 := append([]f64(nil), g01...)
 				gram11 := append([]f64(nil), g11...)
 
-				var subseed [56]byte
+				var subseed [41]byte
 				for i := 0; i < len(subseed); i++ {
 					subseed[i] = byte(i + int(logn)*11 + int(keyTag)*23 + int(sampleTag)*41)
 				}

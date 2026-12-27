@@ -8,14 +8,26 @@ import (
 //
 //	- vkey is the verifying key (public)
 //	- ctx is the domain-separation context string
-//	- id identifies the pre-hash function (0 for raw message)
-//	- data is the pre-hashed message (or message itself if id is zero)
+//	- id identifies the pre-hash function
+//	- data is the pre-hashed message
 //	- sig is the signature to verify
 //
+// If id is 0, then the raw message itself is in data (no pre-hashing).
+// If id is -1 (0xFFFFFFFF), then data must contain a message
+// representative (64 bytes, see ComputeMu() and ComputeMuStart() to
+// compute that value externally); in that case, the domain-separation
+// context ctx is ignored.
+//
 // Returned value is true for a valid signature, false otherwise. If the
-// key cannot be decoded, then false is returned. This function accepts
-// only the standard, secure degrees (512 and 1024); if the key uses a
-// non-standard degree, then false is returned systematically.
+// key cannot be decoded, then false is returned. Similarly, if the hash
+// function identifier is not recognized, or the context string length
+// exceeds 255 bytes, or the data is a message representivative but does
+// not have the proper length for a message representative, then false is
+// returned.
+//
+// This function accepts only the standard, secure degrees (512 and
+// 1024); if the key uses a non-standard degree, then false is returned
+// systematically.
 func Verify(vkey []byte,
 	ctx DomainContext, id crypto.Hash, data []byte, sig []byte) bool {
 
@@ -56,6 +68,21 @@ func verify_inner(logn_min uint, logn_max uint, vkey []byte,
 		return false
 	}
 
+	// Get message representative.
+	var mu []byte
+	if id == 0xFFFFFFFF {
+		if len(data) != 64 {
+			return false
+		}
+		mu = data
+	} else {
+		mu2, err := ComputeMu(HashedVrfyKeyFromVrfyKey(vkey), ctx, id, data)
+		if err != nil {
+			return false
+		}
+		mu = mu2
+	}
+
 	// Allocate the temporary buffers and decode the key and the signature.
 	// Key h goes into t1.
 	n := 1 << logn
@@ -74,25 +101,22 @@ func verify_inner(logn_min uint, logn_max uint, vkey []byte,
 	norm2 := signed_poly_sqnorm(logn, s2)
 
 	// t1 <- s2*h ("int" format)
+	// Note that h is in external but ntt representation.
 	mqpoly_ext_to_int(logn, t1)
-	mqpoly_int_to_ntt(logn, t1)
 	mqpoly_signed_to_int(logn, s2, t2)
 	mqpoly_int_to_ntt(logn, t2)
 	mqpoly_mul_ntt(logn, t1, t2)
 	mqpoly_ntt_to_int(logn, t1)
 
 	// t2 <- c = hashed message ("int" format)
-	hvk := hash_verifying_key(vkey)
-	if err := hash_to_point(logn, nonce, hvk[:], ctx, id, data, t2); err != nil {
-		return false
-	}
+	hash_to_point(logn, nonce, mu, t2)
 	mqpoly_ext_to_int(logn, t2)
 
 	// t2 <- s1 = c - s2*h ("int" format)
 	mqpoly_sub_int(logn, t2, t1)
 
 	// norm1 <- squared norm of s1
-	norm1 := mqpoly_sqnorm(logn, t2)
+	norm1 := mqpoly_sqnorm_binf(logn, t2)
 
 	// Signature is acceptable if the total squared norm of (s1,s2) is
 	// low enough. We must take care of not overflowing (including norm2 == 0).

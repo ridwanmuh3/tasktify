@@ -1,9 +1,14 @@
 // This package implements the FN-DSA signature algorithm.
 //
+// Upstream core vendored from github.com/pornin/go-fn-dsa/fndsa at commit
+// 28f1687b0303fbaec82a37ef702be7e21eb77082 (2026-12-24, putative FN-DSA draft
+// + codec bounds fix), extended locally with PrecomputedSigner and conformance
+// tests.
+//
 // WARNING: FN-DSA is currently being specified by NIST, based on the
-// FN-DSA algorithm submitted to the [PQC project]. This implementation
+// Falcon algorithm submitted to the [PQC project]. This implementation
 // is a prospective guess on what FN-DSA will look like. When the (draft)
-// standard is published, this code will be adjusted, very probably
+// standard is published, this code will be adjusted, possibly
 // breaking backward compatibility. As such, this code should right now
 // be used only for tests and concept/prototype purposes.
 //

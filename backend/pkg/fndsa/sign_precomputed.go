@@ -15,6 +15,7 @@ import (
 type PrecomputedSigner struct {
 	logn     uint
 	hashedVK [64]byte
+	hashedFG [40]byte
 	b00      []f64
 	b01      []f64
 	b10      []f64
@@ -96,18 +97,32 @@ func newPrecomputedSignerInner(lognMin uint, lognMax uint,
 		return nil, errors.New("Invalid private key")
 	}
 
+	// Extract stored hashed verifying key and precompute H(f,g) for hedged signing.
+	hvk, err := HashedVrfyKeyFromSignKey(skey)
+	if err != nil {
+		return nil, err
+	}
+	var hashedVK [64]byte
+	copy(hashedVK[:], hvk)
+
+	var hashedFG [40]byte
+	nbits := nbits_fg(logn)
+	sh := sha3.NewShake256()
+	sh.Write(skey[1 : 1+(nbits<<(logn-2))])
+	sh.Read(hashedFG[:])
+
 	// Decode key, yielding f, g and F.
 	n := 1 << logn
 	f := make([]int8, n)
 	g := make([]int8, n)
 	F := make([]int8, n)
 	off := 1
-	j, err := trim_i8_decode(logn, skey[off:], f, nbits_fg(logn))
+	j, err := trim_i8_decode(logn, skey[off:], f, nbits)
 	if err != nil {
 		return nil, err
 	}
 	off += j
-	j, err = trim_i8_decode(logn, skey[off:], g, nbits_fg(logn))
+	j, err = trim_i8_decode(logn, skey[off:], g, nbits)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +132,7 @@ func newPrecomputedSignerInner(lognMin uint, lognMax uint,
 		return nil, err
 	}
 
-	// Recompute G and the public polynomial h.
+	// Recompute G = (g/f)*F mod X^n+1 mod q.
 	G := make([]int8, n)
 	t0 := make([]uint16, n)
 	t1 := make([]uint16, n)
@@ -135,17 +150,6 @@ func newPrecomputedSignerInner(lognMin uint, lognMax uint,
 	if !mqpoly_int_to_small(logn, t1, G) {
 		return nil, errors.New("Invalid signing key (G is out-of-range)")
 	}
-
-	// Compute hash of verifying key.
-	mqpoly_ntt_to_int(logn, t0)
-	mqpoly_int_to_ext(logn, t0)
-	vrfyKey := make([]byte, VerifyingKeySize(logn))
-	vrfyKey[0] = byte(0x00 + logn)
-	_ = modq_encode(logn, t0, vrfyKey[1:])
-	var hashedVK [64]byte
-	sh := sha3.NewShake256()
-	sh.Write(vrfyKey)
-	sh.Read(hashedVK[:])
 
 	// Precompute FFT basis.
 	basis := make([]f64, n*4)
@@ -166,6 +170,7 @@ func newPrecomputedSignerInner(lognMin uint, lognMax uint,
 	ps := &PrecomputedSigner{
 		logn:     logn,
 		hashedVK: hashedVK,
+		hashedFG: hashedFG,
 		b00:      b00,
 		b01:      b01,
 		b10:      b10,
@@ -178,35 +183,61 @@ func newPrecomputedSignerInner(lognMin uint, lognMax uint,
 	return ps, nil
 }
 
-// Sign signs data with the precomputed key material.
+func computeMuAndHedgedSeed(hashedVK []byte, hashedFG []byte, rng io.Reader,
+	ctx DomainContext, id crypto.Hash, data []byte) ([]byte, [40]byte, error) {
+
+	var mu []byte
+	var seed [40]byte
+	if id == 0xFFFFFFFF {
+		if len(data) != 64 {
+			return nil, seed, errors.New("Invalid message representative length")
+		}
+		mu = data
+	} else {
+		var err error
+		mu, err = ComputeMu(hashedVK, ctx, id, data)
+		if err != nil {
+			return nil, seed, err
+		}
+	}
+
+	if rng == nil {
+		rng = rand.Reader
+	}
+
+	// H(H(f,g) || mu || entropy) -> seed[] (matches sign.go hedging bit-for-bit).
+	sh := sha3.NewShake256()
+	sh.Write(hashedFG)
+	sh.Write(mu)
+	if _, err := io.ReadFull(rng, seed[:]); err != nil {
+		return nil, seed, err
+	}
+	sh.Write(seed[:])
+	sh.Read(seed[:])
+	return mu, seed, nil
+}
+
+// Sign signs data with the precomputed key material, applying the same
+// message representative (mu) and entropy hedging as [Sign].
 func (ps *PrecomputedSigner) Sign(rng io.Reader,
 	ctx DomainContext, id crypto.Hash, data []byte) ([]byte, error) {
 
 	if !ps.isReadyForSign() {
 		return nil, errors.New("Invalid precomputed signer")
 	}
-	var seed [40]byte
-	if rng == nil {
-		rng = rand.Reader
-	}
-	_, err := io.ReadFull(rng, seed[:])
+	mu, seed, err := computeMuAndHedgedSeed(
+		ps.hashedVK[:], ps.hashedFG[:], rng, ctx, id, data)
 	if err != nil {
 		return nil, err
 	}
-	return ps.signSeeded(seed[:], ctx, id, data)
-}
-
-func (ps *PrecomputedSigner) signSeeded(seed []byte,
-	ctx DomainContext, id crypto.Hash, data []byte) ([]byte, error) {
 
 	n := 1 << ps.logn
 	tmp_i16 := make([]int16, n)
 	tmp_u16 := make([]uint16, n)
 	tmp_f64 := make([]f64, n*8)
 	sig := make([]byte, SignatureSize(ps.logn))
-	err := sign_core_precomputed(ps, ctx, id, data, seed, sig,
-		tmp_i16, tmp_u16, tmp_f64)
-	if err != nil {
+	if err := sign_core_precomputed(ps, mu, seed[:], sig,
+		tmp_i16, tmp_u16, tmp_f64); err != nil {
 		return nil, err
 	}
 	return sig, nil
@@ -251,39 +282,28 @@ func validateLDLTree(logn uint, tree *ldlTree) bool {
 }
 
 func sign_core_precomputed(ps *PrecomputedSigner,
-	ctx DomainContext, id crypto.Hash, data []byte,
-	seed []byte, sig []byte, tmp_i16 []int16, tmp_u16 []uint16, tmp_f64 []f64) error {
+	mu []byte, seed []byte, sig []byte,
+	tmp_i16 []int16, tmp_u16 []uint16, tmp_f64 []f64) error {
 
 	logn := ps.logn
 	n := 1 << logn
-	sh := sha3.NewShake256()
 	hm := tmp_u16
 	s2 := tmp_i16
 	sig = sig[:SignatureSize(logn)]
 
-	for counter := 0; ; counter++ {
-		// Generate nonce and sub-seed.
-		sh.Reset()
-		sh.Write(seed)
-		var cbuf [4]byte
-		cbuf[0] = uint8(counter)
-		cbuf[1] = uint8(counter >> 8)
-		cbuf[2] = uint8(counter >> 16)
-		cbuf[3] = uint8(counter >> 24)
-		sh.Write(cbuf[:])
+	for counter := 0; counter < 27; counter++ {
+		// Initialize a SHAKE context for nonce generation and sampling.
+		var subseed [41]byte
+		copy(subseed[:40], seed[:])
+		subseed[40] = byte(counter)
+		ss := newSampler(logn, subseed[:])
 		var nonce [40]byte
-		var subseed [56]byte
-		sh.Read(nonce[:])
-		sh.Read(subseed[:])
+		ss.read_bytes(nonce[:])
 
-		// Hash message to point.
-		err := hash_to_point(logn, nonce[:], ps.hashedVK[:], ctx, id, data, hm)
-		if err != nil {
-			return err
-		}
+		// Hash the message representative into a polynomial.
+		hash_to_point(logn, nonce[:], mu, hm)
 
 		// Sample vector in Fourier space with precomputed LDL tree.
-		ss := newSampler(logn, subseed[:])
 		t0 := tmp_f64[:n]
 		t1 := tmp_f64[n : n*2]
 		fpoly_apply_basis(logn, t0, t1, ps.b01, ps.b11, hm)
@@ -305,7 +325,7 @@ func sign_core_precomputed(ps *PrecomputedSigner,
 		fpoly_iFFT(logn, t0)
 		fpoly_iFFT(logn, t1)
 
-		// Compute norm and candidate signature.
+		// Compute L2 and L-infinity norms and candidate signature.
 		sqn := uint32(0)
 		ng := uint32(0)
 		for i := 0; i < n; i++ {
@@ -313,6 +333,8 @@ func sign_core_precomputed(ps *PrecomputedSigner,
 			z := int32(int16(zu))
 			sqn += uint32(z * z)
 			ng |= sqn
+			ng |= uint32(b_inf - z)
+			ng |= uint32(b_inf + z)
 		}
 		for i := 0; i < n; i++ {
 			zu := -uint16(f64_rint(t1[i]))
@@ -326,13 +348,14 @@ func sign_core_precomputed(ps *PrecomputedSigner,
 			continue
 		}
 
-		// Encode signature.
+		// Encode signature (comp_encode also checks L-infinity norm of s2).
 		if comp_encode(logn, s2, sig[41:]) {
 			sig[0] = byte(0x30 + logn)
 			copy(sig[1:41], nonce[:])
 			return nil
 		}
 	}
+	return errors.New("Signature failure (invalid key?)")
 }
 
 func buildLDLTree(rootLogn uint, logn uint,

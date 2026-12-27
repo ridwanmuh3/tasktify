@@ -1376,3 +1376,16 @@ func vect_invnorm_fft(logn uint, d []fxr, a []fxr, b []fxr, e uint32) {
 		d[i] = fxr_div(fe, z)
 	}
 }
+
+// Replace a with (2^e)*adj(a)/(a*adj(a)). Polynomial is in FFT
+// representation.
+func vect_inv_mul2e_fft(logn uint, a []fxr, e uint32) {
+	hn := 1 << (logn - 1)
+	for i := 0; i < hn; i++ {
+		re := a[i]
+		im := fxr_neg(a[i + hn])
+		z := fxr_add(fxr_sqr(re), fxr_sqr(im))
+		a[i] = fxr_div(fxr_mul2e(re, e), z)
+		a[i + hn] = fxr_div(fxr_mul2e(im, e), z)
+	}
+}

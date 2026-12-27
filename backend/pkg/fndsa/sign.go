@@ -13,12 +13,21 @@ import (
 //	- rng is the random source to use (nil to use the OS RNG)
 //	- skey is the signing key (private)
 //	- ctx is the domain separation context
-//	- id is the pre-hash function identifier (0 if no pre-hashing)
-//	- data is pre-hashed message (message itself if no pre-hashing)
+//	- id is the pre-hash function identifier
+//	- data is pre-hashed message
+//
+// If id is 0, then the raw message itself is in data (no pre-hashing).
+// If id is -1 (0xFFFFFFFF), then data must contain a message
+// representative (64 bytes, see ComputeMu() and ComputeMuStart() to
+// compute that value externally); in that case, the domain-separation
+// context ctx is ignored.
 //
 // Using the OS RNG (i.e. setting rng to nil) is recommended. If an
 // explicit random source is provided, then the caller MUST make sure that
-// it provides sufficient entropy.
+// it provides sufficient entropy. Regardless, this function will apply
+// "hedging" on the obtained entropy to ensure that security is maintained
+// even if the source entropy is of poor quality.
+//
 // This function will reject any attempt at signing with a key using a
 // non-standard degree; it will accept only the standard degrees (512
 // and 1024).
@@ -37,25 +46,9 @@ func SignWeak(rng io.Reader, skey []byte,
 }
 
 // Inner signature function.
+// If explicit_seed is not nil, then rng is ignored, and no hedging is
+// applied.
 func sign_inner(logn_min uint, logn_max uint, rng io.Reader, skey []byte,
-	ctx DomainContext, id crypto.Hash, data []byte) ([]byte, error) {
-
-	// Get a random 40-byte seed from the provided RNG.
-	var seed [40]byte
-	if rng == nil {
-		rng = rand.Reader
-	}
-	_, err := io.ReadFull(rng, seed[:])
-	if err != nil {
-		return nil, err
-	}
-
-	return sign_inner_seeded(logn_min, logn_max, seed[:], skey, ctx, id, data)
-}
-
-// Inner signature function with an explicit seed; this is used for
-// reproducible test vectors.
-func sign_inner_seeded(logn_min uint, logn_max uint, seed []byte, skey []byte,
 	ctx DomainContext, id crypto.Hash, data []byte) ([]byte, error) {
 
 	// Get degree from key.
@@ -73,6 +66,47 @@ func sign_inner_seeded(logn_min uint, logn_max uint, seed []byte, skey []byte,
 	if len(skey) != SigningKeySize(logn) {
 		return nil, errors.New("Invalid private key")
 	}
+
+	// Compute the message representative mu.
+	var mu []byte
+	if id == 0xFFFFFFFF {
+		if len(data) != 64 {
+			return nil, errors.New("Invalid message representative length")
+		}
+		mu = data
+	} else {
+		hashed_vk, err := HashedVrfyKeyFromSignKey(skey)
+		if err != nil {
+			return nil, err
+		}
+		mu, err = ComputeMu(hashed_vk, ctx, id, data)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// If no RNG was provided, then we use the OS RNG.
+	if rng == nil {
+		rng = rand.Reader
+	}
+
+	// Make a 40-byte derived seed.
+	var seed [40]byte
+	// H(f,g) -> seed[]
+	nbits := nbits_fg(logn)
+	sh := sha3.NewShake256()
+	sh.Write(skey[1:1 + (nbits << (logn - 2))])
+	sh.Read(seed[:])
+	// H(H(f,g) || mu || entropy) -> seed[]
+	sh = sha3.NewShake256()
+	sh.Write(seed[:])
+	sh.Write(mu)
+	_, err := io.ReadFull(rng, seed[:])
+	if err != nil {
+		return nil, err
+	}
+	sh.Write(seed[:])
+	sh.Read(seed[:])
 
 	// Decode key, yielding f, g and F.
 	n := 1 << logn
@@ -121,25 +155,17 @@ func sign_inner_seeded(logn_min uint, logn_max uint, seed []byte, skey []byte,
 		// coefficients of G are out-of-range
 		return nil, errors.New("Invalid signing key (G is out-of-range)")
 	}
-	// t0 contains h (in ntt representation), we encode and hash
-	// the verifying key.
-	mqpoly_ntt_to_int(logn, t0)
-	mqpoly_int_to_ext(logn, t0)
-	vrfy_key := make([]byte, VerifyingKeySize(logn))
-	vrfy_key[0] = byte(0x00 + logn)
-	_ = modq_encode(logn, t0, vrfy_key[1:])
-	var hashed_vk [64]byte
-	sh := sha3.NewShake256()
-	sh.Write(vrfy_key[:])
-	sh.Read(hashed_vk[:])
+	// Note: t0 contains h (in ntt representation), we could encode it
+	// and rehash the verifying key, to check it against the stored value.
+	// This check is not mandated by the NIST standard.
 
 	// We can now proceed with the actual signing.
 	tmp_i16 := make([]int16, n)
 	tmp_u16 := t0
 	tmp_f64 := make([]f64, n*9)
 	sig := make([]byte, SignatureSize(logn))
-	err = sign_core(logn, f, g, F, G, hashed_vk[:], ctx, id, data,
-		seed, sig, tmp_i16, tmp_u16, tmp_f64)
+	err = sign_core(logn, f, g, F, G, mu, seed[:], sig,
+		tmp_i16, tmp_u16, tmp_f64)
 	if err != nil {
 		return nil, err
 	}

@@ -16,8 +16,8 @@ func TestConformance_FNDSAParameterSizes(t *testing.T) {
 		wantSK  int
 		wantSig int
 	}{
-		{logn: 9, wantVK: 897, wantSK: 1281, wantSig: 666},
-		{logn: 10, wantVK: 1793, wantSK: 2305, wantSig: 1280},
+		{logn: 9, wantVK: 897, wantSK: 1345, wantSig: 666},
+		{logn: 10, wantVK: 1793, wantSK: 2369, wantSig: 1280},
 	}
 
 	for _, tc := range cases {
@@ -79,6 +79,15 @@ func TestConformance_VerifyFailsClosedOnHashToPointErrors(t *testing.T) {
 	}
 	if Verify(vk, DOMAIN_NONE, invalidHash, msg, sig) {
 		t.Fatal("Verify accepted unsupported hash identifier instead of failing closed")
+	}
+
+	// External mu mode (id=0xFFFFFFFF) must fail closed unless len(data) == 64.
+	extMuID := crypto.Hash(0xFFFFFFFF)
+	if _, err := Sign(nil, sk, DOMAIN_NONE, extMuID, []byte("short-mu")); err == nil {
+		t.Fatal("Sign accepted non-64-byte external mu")
+	}
+	if Verify(vk, DOMAIN_NONE, extMuID, []byte("short-mu"), sig) {
+		t.Fatal("Verify accepted non-64-byte external mu instead of failing closed")
 	}
 }
 
@@ -147,7 +156,7 @@ func TestConformance_PrecomputedBitExactEquivalenceAllDegrees(t *testing.T) {
 		}
 
 		for ci, ctx := range contexts {
-			for mode := 0; mode < 2; mode++ {
+			for mode := 0; mode < 3; mode++ {
 				var sseed [40]byte
 				for i := range sseed {
 					sseed[i] = byte(int(logn)*13 + ci*31 + mode*53 + i)
@@ -155,17 +164,31 @@ func TestConformance_PrecomputedBitExactEquivalenceAllDegrees(t *testing.T) {
 				msg := []byte("jwt-header.jwt-payload-conformance")
 				id := crypto.Hash(0)
 				data := msg
-				if mode == 1 {
+				switch mode {
+				case 1:
 					id = crypto.SHA3_256
 					h := sha3.Sum256(msg)
 					data = h[:]
+				case 2:
+					id = crypto.Hash(0xFFFFFFFF)
+					hvk := HashedVrfyKeyFromVrfyKey(vk)
+					mu, err := ComputeMu(hvk, ctx, 0, msg)
+					if err != nil {
+						t.Fatalf("ComputeMu (logn=%d): %v", logn, err)
+					}
+					data = mu
 				}
 
-				dynSig, err := sign_inner_seeded(logn, logn, sseed[:], sk, ctx, id, data)
+				var dynSig []byte
+				if logn < 9 {
+					dynSig, err = SignWeak(bytes.NewReader(sseed[:]), sk, ctx, id, data)
+				} else {
+					dynSig, err = Sign(bytes.NewReader(sseed[:]), sk, ctx, id, data)
+				}
 				if err != nil {
 					t.Fatalf("dyn sign (logn=%d): %v", logn, err)
 				}
-				preSig, err := ps.signSeeded(sseed[:], ctx, id, data)
+				preSig, err := ps.Sign(bytes.NewReader(sseed[:]), ctx, id, data)
 				if err != nil {
 					t.Fatalf("pre sign (logn=%d): %v", logn, err)
 				}

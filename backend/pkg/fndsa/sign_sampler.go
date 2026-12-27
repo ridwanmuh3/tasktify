@@ -46,27 +46,28 @@ var sigma_min = []f64{
 	f64mk(5846934829975396, -52), // 1.2982803343442918540
 }
 
-// Distribution for gaussian0() (this is the RCDT table from the
-// specification, expressed in base 2^24).
+// Values from Table 5 (Distribution for BaseSampler), split into
+// three chunks of 31, 24 and 24 bits, in high-to-low order,
+// respectively.
 var gaussian0_rcdt = []uint32{
-	10745844, 3068844, 3741698,
-	5559083, 1580863, 8248194,
-	2260429, 13669192, 2736639,
-	708981, 4421575, 10046180,
-	169348, 7122675, 4136815,
-	30538, 13063405, 7650655,
-	4132, 14505003, 7826148,
-	417, 16768101, 11363290,
-	31, 8444042, 8086568,
-	1, 12844466, 265321,
-	0, 1232676, 13644283,
-	0, 38047, 9111839,
-	0, 870, 6138264,
-	0, 14, 12545723,
-	0, 0, 3104126,
-	0, 0, 28824,
-	0, 0, 198,
-	0, 0, 1,
+	1375468055,  6936092,  9176346,
+	 711562636,  1023934, 15582455,
+	 289335016,  4826132, 14746371,
+	  90749601, 12313548, 10843417,
+	  21676598,  5732767,  9419414,
+	   3908963, 11171514,  6206010,
+		529006, 11146683, 11891888,
+		 53503, 15610582, 11661180,
+		  4032,  7095613, 11671091,
+		   225, 16701698,   407118,
+			 9,  6787688,  1638204,
+			 0,  4870085,  8687822,
+			 0,   111406, 13946073,
+			 0,     1887, 12017202,
+			 0,       23, 11452285,
+			 0,        0,  3689579,
+			 0,        0,    25354,
+			 0,        0,      129,
 }
 
 // log(2)
@@ -90,15 +91,24 @@ func newSampler(logn uint, seed []byte) *sampler {
 	return s
 }
 
+// Get some bytes from the PRNG wrapped in the sampler.
+func (s *sampler) read_bytes(dst []byte) {
+	dlen := len(dst)
+	for i := 0; i < dlen; i ++ {
+		dst[i] = s.pc.next_u8();
+	}
+}
+
 // Sample a small integer with a fixed half-Gaussian centred on zero;
-// returned value is non-negative.
-func (s *sampler) gaussian0() int32 {
-	// Get a random 72-bit value, into three 24-bit limbs.
+// returned value is non-negative, and a sign bit is also returned.
+func (s *sampler) gaussian0() (int32, int32) {
+	// Get a random 80-bit value, into three 24-bit limbs.
 	lo := s.pc.next_u64()
-	hi := s.pc.next_u8()
-	v0 := uint32(lo) & 0xFFFFFF
-	v1 := uint32(lo>>24) & 0xFFFFFF
-	v2 := uint32(lo>>48) | (uint32(hi) << 16)
+	hi := s.pc.next_u16()
+	v0 := (uint32(lo)>>1) & 0xFFFFFF
+	v1 := uint32(lo>>25) & 0xFFFFFF
+	v2 := uint32(lo>>49) | (uint32(hi) << 15)
+	b := int32(lo) & 1
 
 	// Output is z such that v0..v2 is lower than the first z elements
 	// of the RCDT table. For constant-time processing, we always scan
@@ -110,7 +120,7 @@ func (s *sampler) gaussian0() int32 {
 		cc = (v2 - gaussian0_rcdt[i+0] - cc) >> 31
 		z += int32(cc)
 	}
-	return z
+	return z, b
 }
 
 // The polynomial approximation of exp(-x) is from FACCT:
@@ -212,8 +222,7 @@ func (s *sampler) next(mu f64, isigma f64) int32 {
 		// Get z from a non-negative Gaussian distribution, then get a
 		// random bit b to turn z into a sort-of bimodal distribution
 		// by using z+1 if b = 1, or -z otherwise.
-		z0 := s.gaussian0()
-		b := int32(s.pc.next_u8()) & 1
+		z0, b := s.gaussian0()
 		z := b + ((b<<1)-1)*z0
 
 		// Rejection sampling.

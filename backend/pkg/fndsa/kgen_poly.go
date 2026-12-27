@@ -288,9 +288,9 @@ func poly_sub_scaled_ntt(logn uint, F []uint32, Flen int,
 // logn = logn_top - depth
 // Inputs:
 //
-//	F, G    polynomials of degree 2^logn, plain integer representation (FGlen)
+//	F       polynomial of degree 2^logn, plain integer representation (FGlen)
 //	FGlen   size of each coefficient of F and G (must be 1 or 2)
-//	f, g    polynomials of degree 2^logn_top, small coefficients
+//	f       polynomial of degree 2^logn_top, small coefficients
 //	k       polynomial of degree 2^logn (plain, 32-bit)
 //	sc      scaling logarithm (public value)
 //	tmp     temporary with room at least max(FGlen, 2^logn_top) words
@@ -298,17 +298,15 @@ func poly_sub_scaled_ntt(logn uint, F []uint32, Flen int,
 // Operation:
 //
 //	F <- F - (2^sc)*k*ft
-//	G <- G - (2^sc)*k*gt
 //
-// with (ft,gt) being the degree-n polynomials corresponding to (f,g)
+// with ft being the degree-n polynomial corresponding to f
 // It is assumed that the result fits.
 //
 // WARNING: polynomial k is consumed in the process.
 //
 // This function uses 3*n words in tmp[]. */
-func poly_sub_kfg_scaled_depth1(logn_top uint,
-	F []uint32, G []uint32, FGlen int, k []uint32, sc uint32,
-	f []int8, g []int8, tmp []uint32) {
+func poly_sub_kf_scaled_depth1(logn_top uint,
+	F []uint32, FGlen int, k []uint32, sc uint32, f []int8, tmp []uint32) {
 
 	logn := logn_top - 1
 	n := 1 << logn
@@ -317,7 +315,7 @@ func poly_sub_kfg_scaled_depth1(logn_top uint,
 	t1 := tmp[n : 2*n]
 	t2 := tmp[2*n:]
 
-	// Step 1: convert F and G to RNS. Since FGlen is equal to 1 or 2,
+	// Step 1: convert F to RNS. Since FGlen is equal to 1 or 2,
 	// we do it with some specialized code. We assume that the RNS
 	// representation does not lose information (i.e. each signed
 	// coefficient is lower than (p0*p1)/2, with FGlen = 2 and the two
@@ -326,11 +324,8 @@ func poly_sub_kfg_scaled_depth1(logn_top uint,
 		p := primes[0].p
 		for i := 0; i < n; i++ {
 			xf := F[i]
-			xg := G[i]
 			xf |= (xf & 0x40000000) << 1
-			xg |= (xg & 0x40000000) << 1
 			F[i] = mp_set(int32(xf), p)
-			G[i] = mp_set(int32(xg), p)
 		}
 	} else {
 		p0 := primes[0].p
@@ -350,21 +345,10 @@ func poly_sub_kfg_scaled_depth1(logn_top uint,
 			r1 := mp_add(yl1, mp_mmul(yh1, z1, p1, p1_0i), p1)
 			F[i] = r0
 			F[i+n] = r1
-
-			xl = G[i]
-			xh = G[i+n] | ((G[i+n] & 0x40000000) << 1)
-			yl0 = xl - (p0 & ^tbmask(xl-p0))
-			yh0 = mp_set(int32(xh), p0)
-			r0 = mp_add(yl0, mp_mmul(yh0, z0, p0, p0_0i), p0)
-			yl1 = xl - (p1 & ^tbmask(xl-p1))
-			yh1 = mp_set(int32(xh), p1)
-			r1 = mp_add(yl1, mp_mmul(yh1, z1, p1, p1_0i), p1)
-			G[i] = r0
-			G[i+n] = r1
 		}
 	}
 
-	// Step 2: for FGlen small primes, convert F and G to RNS+NTT,
+	// Step 2: for FGlen small primes, convert F to RNS+NTT,
 	// and subtract (2^sc)*(ft,gt). The (ft,gt) polynomials are computed
 	// in RNS+NTT dynamically.
 	for i := 0; i < FGlen; i++ {
@@ -387,9 +371,7 @@ func poly_sub_kfg_scaled_depth1(logn_top uint,
 
 		// Convert F and G to NTT.
 		Fu := F[i<<logn:]
-		Gu := G[(i << logn):]
 		mp_NTT(logn, Fu, gm, p, p0i)
-		mp_NTT(logn, Gu, gm, p, p0i)
 
 		// Given the top-level f, we obtain ft = N(f) (the f at
 		// depth 1) with:
@@ -427,37 +409,9 @@ func poly_sub_kfg_scaled_depth1(logn_top uint,
 			Fu[(j<<1)+1] = mp_sub(Fu[(j<<1)+1], xkf1, p)
 		}
 
-		// Same treatment for G and gt.
-		for j := 0; j < n; j++ {
-			t1[j] = mp_set(int32(g[(j<<1)+0]), p)
-			t2[j] = mp_set(int32(g[(j<<1)+1]), p)
-		}
-		mp_NTT(logn, t1, gm, p, p0i)
-		mp_NTT(logn, t2, gm, p, p0i)
-		for j := 0; j < hn; j++ {
-			xe0 := t1[(j<<1)+0]
-			xe1 := t1[(j<<1)+1]
-			xo0 := t2[(j<<1)+0]
-			xo1 := t2[(j<<1)+1]
-			xv0 := gm[hn+j]
-			xv1 := p - xv0
-			xe0 = mp_mmul(xe0, xe0, p, p0i)
-			xe1 = mp_mmul(xe1, xe1, p, p0i)
-			xo0 = mp_mmul(xo0, xo0, p, p0i)
-			xo1 = mp_mmul(xo1, xo1, p, p0i)
-			xg0 := mp_sub(xe0, mp_mmul(xo0, xv0, p, p0i), p)
-			xg1 := mp_sub(xe1, mp_mmul(xo1, xv1, p, p0i), p)
-
-			xkg0 := mp_mmul(mp_mmul(xg0, k[(j<<1)+0], p, p0i), r3, p, p0i)
-			xkg1 := mp_mmul(mp_mmul(xg1, k[(j<<1)+1], p, p0i), r3, p, p0i)
-			Gu[(j<<1)+0] = mp_sub(Gu[(j<<1)+0], xkg0, p)
-			Gu[(j<<1)+1] = mp_sub(Gu[(j<<1)+1], xkg1, p)
-		}
-
-		// Convert back F and G to RNS.
+		// Convert F back to RNS.
 		mp_mkigm(logn, t1, primes[i].ig, p, p0i)
 		mp_iNTT(logn, Fu, t1, p, p0i)
-		mp_iNTT(logn, Gu, t1, p, p0i)
 
 		// We replaced k (plain 32-bit) with (2^sc)*k (NTT). We must
 		// put it back to its initial value if there should be another
@@ -479,7 +433,6 @@ func poly_sub_kfg_scaled_depth1(logn_top uint,
 		p := primes[0].p
 		for i := 0; i < n; i++ {
 			F[i] = uint32(mp_norm(F[i], p) & 0x7FFFFFFF)
-			G[i] = uint32(mp_norm(G[i], p) & 0x7FFFFFFF)
 		}
 	} else {
 		p0 := primes[0].p
@@ -498,17 +451,6 @@ func poly_sub_kfg_scaled_depth1(logn_top uint,
 			z -= pp & -((hpp - z) >> 63)
 			F[i] = uint32(z) & 0x7FFFFFFF
 			F[i+n] = uint32(z>>31) & 0x7FFFFFFF
-		}
-		for i := 0; i < n; i++ {
-			// Apply CRT with two primes on the coefficient of G.
-			x0 := G[i]   // mod p0
-			x1 := G[i+n] // mod p1
-			x0m1 := x0 - (p1 & ^tbmask(x0-p1))
-			y := mp_mmul(mp_sub(x1, x0m1, p1), s, p1, p1_0i)
-			z := uint64(x0) + uint64(p0)*uint64(y)
-			z -= pp & -((hpp - z) >> 63)
-			G[i] = uint32(z) & 0x7FFFFFFF
-			G[i+n] = uint32(z>>31) & 0x7FFFFFFF
 		}
 	}
 }

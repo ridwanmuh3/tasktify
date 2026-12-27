@@ -1,8 +1,7 @@
 package fndsa
 
 import (
-	"crypto"
-	sha3 "golang.org/x/crypto/sha3"
+	"errors"
 )
 
 // Given f, g, F and G, return the basis [[g, -f], [G, -F]] in FFT
@@ -44,44 +43,31 @@ func basis_to_FFT(logn uint,
 // the context string is too large.
 func sign_core(logn uint,
 	f []int8, g []int8, F []int8, G []int8,
-	hashed_vk []byte, ctx DomainContext, id crypto.Hash, data []byte,
-	seed []byte, sig []byte,
+	mu []byte, seed []byte, sig []byte,
 	tmp_i16 []int16, tmp_u16 []uint16, tmp_f64 []f64) error {
 
 	n := 1 << logn
-	sh := sha3.NewShake256()
 	hm := tmp_u16
 	s2 := tmp_i16
 	sig = sig[:SignatureSize(logn)]
 
-	for counter := 0; ; counter++ {
-		// Generate the nonce and sub-seed. Note that we regenerate the
-		// nonce at each iteration (the original FN-DSA algorithm did not;
-		// regenerating the nonce cannot induce weaknesses, and helps with
-		// provability). Since we work over a provided seed, we use
-		// SHAKE256 over the concatenation of the seed and the loop counter
-		// to get 96 bytes of output.
-		sh.Reset()
-		sh.Write(seed)
-		var cbuf [4]byte
-		cbuf[0] = uint8(counter)
-		cbuf[1] = uint8(counter >> 8)
-		cbuf[2] = uint8(counter >> 16)
-		cbuf[3] = uint8(counter >> 24)
-		sh.Write(cbuf[:])
+    // The loop contents usually run one time; restart probability
+    // is about 1/2450 at n=512, 1/820 at n=1024. Thus, probability
+    // of needing more than 27 iterations is less than 2^(-256).
+    // We force an exit after 27 iterations; repeated failures are
+    // conceptually feasible if the private key has invalid contents.
+	for counter := 0; counter < 27; counter++ {
+        // Initialize a SHAKE context which will be used throughout
+        // for getting the 40-byte nonce, then the sampling.
+		var subseed [41]byte
+		copy(subseed[:40], seed[:])
+		subseed[40] = byte(counter)
+		ss := newSampler(logn, subseed[:])
 		var nonce [40]byte
-		var subseed [56]byte
-		sh.Read(nonce[:])
-		sh.Read(subseed[:])
+		ss.read_bytes(nonce[:])
 
 		// Hash the message into a polynomial.
-		err := hash_to_point(logn, nonce[:], hashed_vk, ctx, id, data, hm)
-		if err != nil {
-			return err
-		}
-
-		// Create new sampler.
-		ss := newSampler(logn, subseed[:])
+		hash_to_point(logn, nonce[:], mu, hm)
 
 		// Compute the lattice basis B = [[g, -f], [G, -F]] in FFT
 		// representation, then compute the Gram matrix G = B*adj(B):
@@ -157,7 +143,9 @@ func sign_core(logn uint,
 
 		// We compute s1, then s2 into buffer s2 (s1 is not
 		// retained). We accumulate their squared norm in sqn,
-		// with an "overflow" flag in ng.
+		// with an "overflow" flag in ng. We alsoo need to check that
+		// the L-infinity norm of s1 is acceptable (for s2, the check
+		// is performed upon encoding).
 		sqn := uint32(0)
 		ng := uint32(0)
 		for i := 0; i < n; i++ {
@@ -165,6 +153,8 @@ func sign_core(logn uint,
 			z := int32(int16(zu))
 			sqn += uint32(z * z)
 			ng |= sqn
+			ng |= uint32(b_inf - z)
+			ng |= uint32(b_inf + z)
 		}
 		for i := 0; i < n; i++ {
 			zu := -uint16(f64_rint(t1[i]))
@@ -185,7 +175,8 @@ func sign_core(logn uint,
 
 		// We have a candidate signature; we must encode it. This
 		// may fail, if the signature cannot be encoded in the
-		// target size.
+		// target size. comp_encode() also checks the L-infinity norm
+		// of s2.
 		if comp_encode(logn, s2, sig[41:]) {
 			// Success!
 			sig[0] = byte(0x30 + logn)
@@ -193,4 +184,5 @@ func sign_core(logn uint,
 			return nil
 		}
 	}
+	return errors.New("Signature failure (invalid key?)")
 }

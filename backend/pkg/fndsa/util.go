@@ -27,7 +27,7 @@ func nbits_fg(logn uint) int {
 // Standard degrees are 512 (logn = 9) and 1024 (logn = 10).
 func SigningKeySize(logn uint) int {
 	n := 1 << logn
-	return 1 + (nbits_fg(logn) << (logn - 2)) + n
+	return 65 + (nbits_fg(logn) << (logn - 2)) + n
 }
 
 // Get the size of a verifying key, in bytes, for a given degree. The
@@ -46,6 +46,125 @@ func SignatureSize(logn uint) int {
 		2*(2>>(10-logn)) - 8*(1>>(10-logn))
 }
 
+// Compute a message representative.
+//
+//	hashed_vrfy_key   SHAKE256 of the verifying key (64 bytes)
+//	ctx               domain separation context
+//	id                identifier for pre-hash function
+//	data              pre-hashed data to sign/verify
+//
+// The hashed verifying key can be obtained from either the signing key,
+// or the verifying key itself (see HashedVrfyKeyFromSignKey() and
+// HashedVrfyKeyFromVrfyKey()). If id is 0 then the data is supposed to
+// be "raw" (no pre-hashing); otherwise, the data should be a hash value
+// computed with the function identified by id.
+//
+// An error is returned if the hashed verifying key does not have length
+// exactly 64 bytes, the context string length exceeds 255 bytes, or
+// the hash identifier is not recognized.
+func ComputeMu(hashed_vrfy_key []byte, ctx DomainContext,
+	id crypto.Hash, data []byte) ([]byte, error) {
+
+	if len(hashed_vrfy_key) != 64 {
+		return nil, errors.New("Invalid hashed verifying key size")
+	}
+	sh := sha3.NewShake256()
+	sh.Write(hashed_vrfy_key)
+	var hb [2]byte
+	if id == crypto.Hash(0) {
+		hb[0] = 0x00
+	} else {
+		hb[0] = 0x01
+	}
+	if len(ctx) > 255 {
+		return nil, errors.New("Oversized domain separation context")
+	}
+	hb[1] = uint8(len(ctx))
+	sh.Write(hb[:])
+	sh.Write(ctx)
+	var hash_id []byte
+	switch id {
+	case 0:
+		hash_id = oid_NONE
+	case crypto.SHA256:
+		hash_id = oid_SHA256
+	case crypto.SHA384:
+		hash_id = oid_SHA384
+	case crypto.SHA512:
+		hash_id = oid_SHA512
+	case crypto.SHA512_256:
+		hash_id = oid_SHA512_256
+	case crypto.SHA3_256:
+		hash_id = oid_SHA3_256
+	case crypto.SHA3_384:
+		hash_id = oid_SHA3_384
+	case crypto.SHA3_512:
+		hash_id = oid_SHA3_512
+	// TODO: add OIDs for SHAKE256 and SHAKE512, when stdlib defines
+	// the relevant crypto.Hash constants.
+	// TODO: maybe revise the API to allow the caller to provide the
+	// OID (making it compatible with future hash functions)?
+	default:
+		return nil, errors.New("Unknown pre-hash function identifier")
+	}
+	// TODO: maybe validate len(data) with regard to the identified
+	// hash function? (This cannot be done if the API is modified to
+	// allow arbitrary OIDs)
+	sh.Write(hash_id)
+	sh.Write(data)
+	mu := make([]byte, 64)
+	sh.Read(mu)
+	return mu, nil
+}
+
+// Get the hashed verifying key (64 bytes) from the corresponding signing key.
+func HashedVrfyKeyFromSignKey(sign_key []byte) ([]byte, error) {
+	if len(sign_key) < 65 {
+		return nil, errors.New("Invalid signing key size")
+	}
+	hvk := make([]byte, 64)
+	copy(hvk, sign_key[len(sign_key) - 64:])
+	return hvk, nil
+}
+
+// Get the hashed verifying key (64 bytes) from the verifying key.
+func HashedVrfyKeyFromVrfyKey(vrfy_key []byte) []byte {
+	sh := sha3.NewShake256()
+	sh.Write(vrfy_key)
+	hvk := make([]byte, 64)
+	sh.Read(hvk)
+	return hvk
+}
+
+// Start a computation of a message representative.
+//
+//	hashed_vrfy_key   SHAKE256 of the verifying key (64 bytes)
+//	ctx               domain separation context
+//
+// This is a streamed version ComputeMu(), meant for processing a long
+// raw (not pre-hashed) message. Returned value is ShakeHash instance
+// into which the message should be injected; then, the message
+// representative is obtained as the first 64 bytes of output from that
+// SHAKE256 instance.
+func ComputeMuStart(
+	hashed_vrfy_key []byte, ctx DomainContext) (sha3.ShakeHash, error) {
+
+	if len(hashed_vrfy_key) != 64 {
+		return nil, errors.New("Invalid hashed verifying key size")
+	}
+	sh := sha3.NewShake256()
+	sh.Write(hashed_vrfy_key)
+	var hb [2]byte
+	hb[0] = 0x00
+	if len(ctx) > 255 {
+		return nil, errors.New("Oversized domain separation context")
+	}
+	hb[1] = uint8(len(ctx))
+	sh.Write(hb[:])
+	sh.Write(ctx)
+	return sh, nil
+}
+
 // An alias for a domain context, which is an arbitrary sequence of up
 // to 255 bytes that is meant to be used for domain separation.
 type DomainContext []byte
@@ -55,79 +174,22 @@ var DOMAIN_NONE = DomainContext([]byte{})
 
 // Hash the message into a polynomial.
 //
-//	logn              degree
-//	nonce             signature nonce value (normally 40 bytes)
-//	hashed_vrfy_key   SHAKE256 of the verifying key (64 bytes)
-//	ctx               domain separation context
-//	id                identifier for pre-hash function
-//	data              pre-hashed data to sign/verify
-//	c                 output slice
+//	logn    degree
+//	nonce   signature nonce value (normally 40 bytes)
+//  mu      message representative (64 bytes)
+//	c       output slice
 //
-// If id is 0 then the data is supposed to be "raw" (no pre-hashing).
-// As a special case, if id is -1 (0xFFFFFFFF) then the original FN-DSA
-// mode is used (data is supposed to be raw, domain and hashed verifying
-// key are ignored).
 // The output polynomial is in "ext" representation (values in [0,q-1]).
-// An error is returned if the hash identifier is unrecognized, or if the
-// context length is greater than 255 bytes.
-func hash_to_point(logn uint, nonce []byte, hashed_vrfy_key []byte,
-	ctx DomainContext, id crypto.Hash, data []byte, c []uint16) error {
-
+func hash_to_point(logn uint, nonce []byte, mu []byte, c []uint16) {
 	n := 1 << logn
 	sh := sha3.NewShake256()
 	sh.Write(nonce)
-	if id == crypto.Hash(0xFFFFFFFF) {
-		sh.Write(data)
-	} else {
-		sh.Write(hashed_vrfy_key)
-		var hb [2]byte
-		if id == crypto.Hash(0) {
-			hb[0] = 0x00
-		} else {
-			hb[0] = 0x01
-		}
-		if len(ctx) > 255 {
-			return errors.New("Oversized domain separation context")
-		}
-		hb[1] = uint8(len(ctx))
-		sh.Write(hb[:])
-		sh.Write(ctx)
-		var hash_id []byte
-		switch id {
-		case 0:
-			hash_id = oid_NONE
-		case crypto.SHA256:
-			hash_id = oid_SHA256
-		case crypto.SHA384:
-			hash_id = oid_SHA384
-		case crypto.SHA512:
-			hash_id = oid_SHA512
-		case crypto.SHA512_256:
-			hash_id = oid_SHA512_256
-		case crypto.SHA3_256:
-			hash_id = oid_SHA3_256
-		case crypto.SHA3_384:
-			hash_id = oid_SHA3_384
-		case crypto.SHA3_512:
-			hash_id = oid_SHA3_512
-		// TODO: add OIDs for SHAKE256 and SHAKE512, when stdlib defines
-		// the relevant crypto.Hash constants.
-		// TODO: maybe revise the API to allow the caller to provide the
-		// OID (making it compatible with future hash functions)?
-		default:
-			return errors.New("Unknown pre-hash function identifier")
-		}
-		// TODO: maybe validate len(data) with regard to the identified
-		// hash function? (This cannot be done if the API is modified to
-		// allow arbitrary OIDs)
-		sh.Write(hash_id)
-		sh.Write(data)
-	}
+	sh.Write(mu)
 	i := 0
 	for i < n {
 		var v [2]byte
 		sh.Read(v[:])
-		w := (uint32(v[0]) << 8) | uint32(v[1])
+		w := uint32(v[0]) | (uint32(v[1]) << 8)
 		if w < 61445 {
 			for w >= q {
 				w -= q
@@ -136,7 +198,6 @@ func hash_to_point(logn uint, nonce []byte, hashed_vrfy_key []byte,
 			i += 1
 		}
 	}
-	return nil
 }
 
 var oid_NONE = []byte("")
@@ -160,15 +221,6 @@ var oid_SHA3_384 = []byte{
 }
 var oid_SHA3_512 = []byte{
 	0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x0A,
-}
-
-// Hash the provided verifying (public) key into 64 bytes, using SHAKE256.
-func hash_verifying_key(vkey []byte) [64]byte {
-	sh := sha3.NewShake256()
-	sh.Write(vkey)
-	var d [64]byte
-	sh.Read(d[:])
-	return d
 }
 
 // A PRNG based on SHAKE256.

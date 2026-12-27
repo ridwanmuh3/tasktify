@@ -33,6 +33,7 @@ type ablationJWTClaims struct {
 type precomputeAblationSigner struct {
 	logn     uint
 	hashedVK [64]byte
+	hashedFG [40]byte
 	f        []int8
 	g        []int8
 	F        []int8
@@ -65,17 +66,30 @@ func newPrecomputeAblationSigner(lognMin uint, lognMax uint,
 		return nil, errors.New("Invalid private key")
 	}
 
+	hvk, err := HashedVrfyKeyFromSignKey(skey)
+	if err != nil {
+		return nil, err
+	}
+	var hashedVK [64]byte
+	copy(hashedVK[:], hvk)
+
+	var hashedFG [40]byte
+	nbits := nbits_fg(logn)
+	sh := sha3.NewShake256()
+	sh.Write(skey[1 : 1+(nbits<<(logn-2))])
+	sh.Read(hashedFG[:])
+
 	n := 1 << logn
 	f := make([]int8, n)
 	g := make([]int8, n)
 	F := make([]int8, n)
 	off := 1
-	j, err := trim_i8_decode(logn, skey[off:], f, nbits_fg(logn))
+	j, err := trim_i8_decode(logn, skey[off:], f, nbits)
 	if err != nil {
 		return nil, err
 	}
 	off += j
-	j, err = trim_i8_decode(logn, skey[off:], g, nbits_fg(logn))
+	j, err = trim_i8_decode(logn, skey[off:], g, nbits)
 	if err != nil {
 		return nil, err
 	}
@@ -103,16 +117,6 @@ func newPrecomputeAblationSigner(lognMin uint, lognMax uint,
 		return nil, errors.New("Invalid signing key (G is out-of-range)")
 	}
 
-	mqpoly_ntt_to_int(logn, t0)
-	mqpoly_int_to_ext(logn, t0)
-	vrfyKey := make([]byte, VerifyingKeySize(logn))
-	vrfyKey[0] = byte(0x00 + logn)
-	_ = modq_encode(logn, t0, vrfyKey[1:])
-	var hashedVK [64]byte
-	sh := sha3.NewShake256()
-	sh.Write(vrfyKey)
-	sh.Read(hashedVK[:])
-
 	basis := make([]f64, n*4)
 	basis_to_FFT(logn, f, g, F, G, basis)
 	b00 := append([]f64(nil), basis[:n]...)
@@ -139,6 +143,7 @@ func newPrecomputeAblationSigner(lognMin uint, lognMax uint,
 	return &precomputeAblationSigner{
 		logn:     logn,
 		hashedVK: hashedVK,
+		hashedFG: hashedFG,
 		f:        f,
 		g:        g,
 		F:        F,
@@ -154,63 +159,78 @@ func newPrecomputeAblationSigner(lognMin uint, lognMax uint,
 	}, nil
 }
 
-func (s *precomputeAblationSigner) signA1(seed []byte,
+func (s *precomputeAblationSigner) signA1(entropy []byte,
 	ctx DomainContext, id crypto.Hash, data []byte) ([]byte, error) {
 
+	mu, seed, err := computeMuAndHedgedSeed(
+		s.hashedVK[:], s.hashedFG[:], bytes.NewReader(entropy), ctx, id, data)
+	if err != nil {
+		return nil, err
+	}
 	n := 1 << s.logn
 	tmpI16 := make([]int16, n)
 	tmpU16 := make([]uint16, n)
 	tmpF64 := make([]f64, n*9)
 	sig := make([]byte, SignatureSize(s.logn))
-	err := sign_core(s.logn, s.f, s.g, s.F, s.G, s.hashedVK[:],
-		ctx, id, data, seed, sig, tmpI16, tmpU16, tmpF64)
+	err = sign_core(s.logn, s.f, s.g, s.F, s.G, mu, seed[:], sig,
+		tmpI16, tmpU16, tmpF64)
 	if err != nil {
 		return nil, err
 	}
 	return sig, nil
 }
 
-func (s *precomputeAblationSigner) signA2(seed []byte,
+func (s *precomputeAblationSigner) signA2(entropy []byte,
 	ctx DomainContext, id crypto.Hash, data []byte) ([]byte, error) {
 
+	mu, seed, err := computeMuAndHedgedSeed(
+		s.hashedVK[:], s.hashedFG[:], bytes.NewReader(entropy), ctx, id, data)
+	if err != nil {
+		return nil, err
+	}
 	n := 1 << s.logn
 	tmpI16 := make([]int16, n)
 	tmpU16 := make([]uint16, n)
 	tmpF64 := make([]f64, n*10)
 	sig := make([]byte, SignatureSize(s.logn))
-	err := s.signCoreWithBasis(seed, ctx, id, data, sig, tmpI16, tmpU16, tmpF64)
+	err = s.signCoreWithBasis(mu, seed[:], sig, tmpI16, tmpU16, tmpF64)
 	if err != nil {
 		return nil, err
 	}
 	return sig, nil
 }
 
-func (s *precomputeAblationSigner) signA3(seed []byte,
+func (s *precomputeAblationSigner) signA3(entropy []byte,
 	ctx DomainContext, id crypto.Hash, data []byte) ([]byte, error) {
 
+	mu, seed, err := computeMuAndHedgedSeed(
+		s.hashedVK[:], s.hashedFG[:], bytes.NewReader(entropy), ctx, id, data)
+	if err != nil {
+		return nil, err
+	}
 	n := 1 << s.logn
 	tmpI16 := make([]int16, n)
 	tmpU16 := make([]uint16, n)
 	tmpF64 := make([]f64, n*10)
 	sig := make([]byte, SignatureSize(s.logn))
-	err := s.signCoreWithGram(seed, ctx, id, data, sig, tmpI16, tmpU16, tmpF64)
+	err = s.signCoreWithGram(mu, seed[:], sig, tmpI16, tmpU16, tmpF64)
 	if err != nil {
 		return nil, err
 	}
 	return sig, nil
 }
 
-func (s *precomputeAblationSigner) signA4(seed []byte,
+func (s *precomputeAblationSigner) signA4(entropy []byte,
 	ctx DomainContext, id crypto.Hash, data []byte) ([]byte, error) {
 
-	return s.full.signSeeded(seed, ctx, id, data)
+	return s.full.Sign(bytes.NewReader(entropy), ctx, id, data)
 }
 
 func (s *precomputeAblationSigner) signCoreWithBasis(
-	seed []byte, ctx DomainContext, id crypto.Hash, data []byte,
+	mu []byte, seed []byte,
 	sig []byte, tmpI16 []int16, tmpU16 []uint16, tmpF64 []f64) error {
 
-	return s.signCoreDetached(seed, ctx, id, data, sig, tmpI16, tmpU16, tmpF64,
+	return s.signCoreDetached(mu, seed, sig, tmpI16, tmpU16, tmpF64,
 		func(g00 []f64, g01 []f64, g11 []f64, gx []f64) {
 			copy(g00, s.b00)
 			copy(g01, s.b01)
@@ -221,10 +241,10 @@ func (s *precomputeAblationSigner) signCoreWithBasis(
 }
 
 func (s *precomputeAblationSigner) signCoreWithGram(
-	seed []byte, ctx DomainContext, id crypto.Hash, data []byte,
+	mu []byte, seed []byte,
 	sig []byte, tmpI16 []int16, tmpU16 []uint16, tmpF64 []f64) error {
 
-	return s.signCoreDetached(seed, ctx, id, data, sig, tmpI16, tmpU16, tmpF64,
+	return s.signCoreDetached(mu, seed, sig, tmpI16, tmpU16, tmpF64,
 		func(g00 []f64, g01 []f64, g11 []f64, _ []f64) {
 			copy(g00, s.g00)
 			copy(g01, s.g01)
@@ -233,35 +253,25 @@ func (s *precomputeAblationSigner) signCoreWithGram(
 }
 
 func (s *precomputeAblationSigner) signCoreDetached(
-	seed []byte, ctx DomainContext, id crypto.Hash, data []byte,
+	mu []byte, seed []byte,
 	sig []byte, tmpI16 []int16, tmpU16 []uint16, tmpF64 []f64,
 	prepareGram func(g00 []f64, g01 []f64, g11 []f64, gx []f64)) error {
 
 	logn := s.logn
 	n := 1 << logn
-	sh := sha3.NewShake256()
 	hm := tmpU16
 	s2 := tmpI16
 	sig = sig[:SignatureSize(logn)]
 
-	for counter := 0; ; counter++ {
-		sh.Reset()
-		sh.Write(seed)
-		var cbuf [4]byte
-		cbuf[0] = uint8(counter)
-		cbuf[1] = uint8(counter >> 8)
-		cbuf[2] = uint8(counter >> 16)
-		cbuf[3] = uint8(counter >> 24)
-		sh.Write(cbuf[:])
+	for counter := 0; counter < 27; counter++ {
+		var subseed [41]byte
+		copy(subseed[:40], seed[:])
+		subseed[40] = byte(counter)
+		ss := newSampler(logn, subseed[:])
 		var nonce [40]byte
-		var subseed [56]byte
-		sh.Read(nonce[:])
-		sh.Read(subseed[:])
+		ss.read_bytes(nonce[:])
 
-		err := hash_to_point(logn, nonce[:], s.hashedVK[:], ctx, id, data, hm)
-		if err != nil {
-			return err
-		}
+		hash_to_point(logn, nonce[:], mu, hm)
 
 		g00 := tmpF64[:n]
 		g01 := tmpF64[n : n*2]
@@ -273,7 +283,6 @@ func (s *precomputeAblationSigner) signCoreDetached(
 		t1 := tmpF64[n*5 : n*6]
 		fpoly_apply_basis(logn, t0, t1, s.b01, s.b11, hm)
 
-		ss := newSampler(logn, subseed[:])
 		ss.ffsamp_fft(t0, t1, g00, g01, g11, tmpF64[n*6:])
 
 		tx := tmpF64[:n]
@@ -298,6 +307,8 @@ func (s *precomputeAblationSigner) signCoreDetached(
 			z := int32(int16(zu))
 			sqn += uint32(z * z)
 			ng |= sqn
+			ng |= uint32(b_inf - z)
+			ng |= uint32(b_inf + z)
 		}
 		for i := 0; i < n; i++ {
 			zu := -uint16(f64_rint(t1[i]))
@@ -317,6 +328,7 @@ func (s *precomputeAblationSigner) signCoreDetached(
 			return nil
 		}
 	}
+	return errors.New("Signature failure (invalid key?)")
 }
 
 func TestPrecomputeAblationVariantsMatchOriginal(t *testing.T) {
@@ -337,7 +349,12 @@ func TestPrecomputeAblationVariantsMatchOriginal(t *testing.T) {
 		for msgID := 0; msgID < 3; msgID++ {
 			data := ablationJWTSigningInput(logn, msgID)
 			seed := ablationSeed(logn, msgID)
-			want, err := sign_inner_seeded(logn, logn, seed[:], skey, DOMAIN_NONE, crypto.Hash(0), data)
+			var want []byte
+			if logn < 9 {
+				want, err = SignWeak(bytes.NewReader(seed[:]), skey, DOMAIN_NONE, crypto.Hash(0), data)
+			} else {
+				want, err = Sign(bytes.NewReader(seed[:]), skey, DOMAIN_NONE, crypto.Hash(0), data)
+			}
 			if err != nil {
 				t.Fatalf("A0 failed (logn=%d, msg=%d): %v", logn, msgID, err)
 			}
@@ -385,7 +402,7 @@ func BenchmarkFNDSAPrecomputeAblation512(b *testing.B) {
 		sign func([]byte, DomainContext, crypto.Hash, []byte) ([]byte, error)
 	}{
 		{"A0_Original", func(seed []byte, ctx DomainContext, id crypto.Hash, data []byte) ([]byte, error) {
-			return sign_inner_seeded(9, 10, seed, skey, ctx, id, data)
+			return Sign(bytes.NewReader(seed), skey, ctx, id, data)
 		}},
 		{"A1_KeyMaterialDetached", signer.signA1},
 		{"A2_FFTBasisDetached", signer.signA2},
