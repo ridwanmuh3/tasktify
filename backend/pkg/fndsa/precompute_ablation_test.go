@@ -206,12 +206,6 @@ func (s *precomputeAblationSigner) signA4(seed []byte,
 	return s.full.signSeeded(seed, ctx, id, data)
 }
 
-func (s *precomputeAblationSigner) signA5(seed []byte,
-	ctx DomainContext, id crypto.Hash, data []byte) ([]byte, error) {
-
-	return s.full.signSeeded(seed, ctx, id, data)
-}
-
 func (s *precomputeAblationSigner) signCoreWithBasis(
 	seed []byte, ctx DomainContext, id crypto.Hash, data []byte,
 	sig []byte, tmpI16 []int16, tmpU16 []uint16, tmpF64 []f64) error {
@@ -343,7 +337,7 @@ func TestPrecomputeAblationVariantsMatchOriginal(t *testing.T) {
 		for msgID := 0; msgID < 3; msgID++ {
 			data := ablationJWTSigningInput(logn, msgID)
 			seed := ablationSeed(logn, msgID)
-			want, err := sign_inner_seeded(logn, logn, seed[:], skey, DOMAIN_NONE, crypto.SHA3_256, data)
+			want, err := sign_inner_seeded(logn, logn, seed[:], skey, DOMAIN_NONE, crypto.Hash(0), data)
 			if err != nil {
 				t.Fatalf("A0 failed (logn=%d, msg=%d): %v", logn, msgID, err)
 			}
@@ -356,10 +350,9 @@ func TestPrecomputeAblationVariantsMatchOriginal(t *testing.T) {
 				{"A2", signer.signA2},
 				{"A3", signer.signA3},
 				{"A4", signer.signA4},
-				{"A5", signer.signA5},
 			}
 			for _, variant := range variants {
-				got, err := variant.sign(seed[:], DOMAIN_NONE, crypto.SHA3_256, data)
+				got, err := variant.sign(seed[:], DOMAIN_NONE, crypto.Hash(0), data)
 				if err != nil {
 					t.Fatalf("%s failed (logn=%d, msg=%d): %v", variant.name, logn, msgID, err)
 				}
@@ -398,7 +391,6 @@ func BenchmarkFNDSAPrecomputeAblation512(b *testing.B) {
 		{"A2_FFTBasisDetached", signer.signA2},
 		{"A3_GramDetached", signer.signA3},
 		{"A4_LDLTreeDetached", signer.signA4},
-		{"A5_AllPrecomputedCombined", signer.signA5},
 	}
 
 	for _, bm := range benchmarks {
@@ -422,7 +414,7 @@ func benchmarkAblationVariant(
 	var lastSig []byte
 	for i := 0; i < b.N; i++ {
 		seed := ablationSeed(9, i)
-		sig, err := sign(seed[:], DOMAIN_NONE, crypto.SHA3_256, inputs[i])
+		sig, err := sign(seed[:], DOMAIN_NONE, crypto.Hash(0), inputs[i])
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -484,9 +476,9 @@ func ablationCompactJWT(signingInput []byte, sig []byte) string {
 
 func verifyAblationSignature(vkey []byte, logn uint, data []byte, sig []byte) bool {
 	if logn < 9 {
-		return VerifyWeak(vkey, DOMAIN_NONE, crypto.SHA3_256, data, sig)
+		return VerifyWeak(vkey, DOMAIN_NONE, crypto.Hash(0), data, sig)
 	}
-	return Verify(vkey, DOMAIN_NONE, crypto.SHA3_256, data, sig)
+	return Verify(vkey, DOMAIN_NONE, crypto.Hash(0), data, sig)
 }
 
 func assertAblationJWTBoundSignature(t *testing.T, vkey []byte, logn uint, signingInput []byte, sig []byte) {

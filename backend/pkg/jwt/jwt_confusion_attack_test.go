@@ -130,7 +130,7 @@ func TestAttack_AlgorithmSwitchToFNDSA512(t *testing.T) {
 	newHeaderB64 := base64.RawURLEncoding.EncodeToString(headerJSON)
 	signingString := newHeaderB64 + "." + parts[1]
 
-	sig, err := fndsa.Sign(rand.Reader, skey, fndsa.DOMAIN_NONE, crypto.SHA3_256, []byte(signingString))
+	sig, err := fndsa.Sign(rand.Reader, skey, fndsa.DOMAIN_NONE, crypto.Hash(0), []byte(signingString))
 	if err != nil {
 		t.Fatalf("failed to sign with FN-DSA-512: %v", err)
 	}

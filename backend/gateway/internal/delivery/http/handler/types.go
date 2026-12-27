@@ -11,6 +11,7 @@ type SignInRequest struct {
 type RefreshTokenRequest struct {
 	UserID       string `json:"user_id"`
 	RefreshToken string `json:"refresh_token" validate:"required"`
+	Algorithm    string `json:"algorithm,omitempty"`
 }
 
 // User

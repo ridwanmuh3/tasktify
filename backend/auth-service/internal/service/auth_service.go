@@ -89,6 +89,10 @@ func (s *AuthService) SignIn(ctx context.Context, email, password, algorithm str
 }
 
 func (s *AuthService) RefreshToken(ctx context.Context, userID, refreshToken string) (string, string, TokenGenerationTimings, RuntimeStats, error) {
+	return s.RefreshTokenWithAlgorithm(ctx, userID, refreshToken, "")
+}
+
+func (s *AuthService) RefreshTokenWithAlgorithm(ctx context.Context, userID, refreshToken, requestedAlg string) (string, string, TokenGenerationTimings, RuntimeStats, error) {
 	if refreshToken == "" {
 		return "", "", TokenGenerationTimings{}, RuntimeStats{}, status.Error(codes.InvalidArgument, "refresh token required")
 	}
@@ -118,9 +122,19 @@ func (s *AuthService) RefreshToken(ctx context.Context, userID, refreshToken str
 		return "", "", TokenGenerationTimings{}, RuntimeStats{}, status.Error(codes.Unauthenticated, "invalid refresh token")
 	}
 
-	algorithm, err := jwtutils.AlgorithmFromToken(refreshToken)
+	tokenHeaderAlg, err := jwtutils.AlgorithmFromToken(refreshToken)
 	if err != nil {
 		return "", "", TokenGenerationTimings{}, RuntimeStats{}, status.Error(codes.Unauthenticated, "invalid refresh token")
+	}
+
+	// Preserve internal signer profile (e.g. FN-DSA-Precomputed-512 vs FN-DSA-512)
+	// only when it maps to the same canonical JWS alg as the verified refresh token.
+	algorithm := tokenHeaderAlg
+	if requestedAlg != "" {
+		if jwtutils.HeaderAlgForConfigAlg(requestedAlg) != tokenHeaderAlg {
+			return "", "", TokenGenerationTimings{}, RuntimeStats{}, status.Error(codes.InvalidArgument, "refresh algorithm does not match token algorithm")
+		}
+		algorithm = requestedAlg
 	}
 
 	accessToken, newRefreshToken, timings, err := s.signTokenPair(user, algorithm)

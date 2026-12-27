@@ -31,8 +31,7 @@ VARIANT_NOTES = {
     "A1_KeyMaterialDetached": "A0 + detach private-key decode, G recomputation, verifying-key hash.",
     "A2_FFTBasisDetached": "A1 + detach FFT basis b00/b01/b10/b11.",
     "A3_GramDetached": "A2 + detach Gram matrix.",
-    "A4_LDLTreeDetached": "A3 + detach LDL tree; runtime uses precomputed sampler tree.",
-    "A5_AllPrecomputedCombined": "A1-A4 combined through production PrecomputedSigner.",
+    "A4_LDLTreeDetached": "A3 + detach LDL tree (production PrecomputedSigner).",
 }
 
 

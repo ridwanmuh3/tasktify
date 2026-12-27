@@ -449,25 +449,23 @@ func (h *BenchmarkHandler) signBenchmarkToken(algorithm string, email string, to
 		TokenUse:  tokenUse,
 	}
 
-	// Memory: ReadMemStats is the most reliable cross-version API.
-	// TotalAlloc is cumulative (monotonically increasing), so delta = bytes
-	// actually allocated during Sign regardless of GC activity.
-	// ReadMemStats is called outside the sign timer so STW pause doesn't skew latency.
+	// Measure ReadMemStats strictly around Sign so readCPUTicks() (/proc/self/stat
+	// read + string split, ~5.75 KB) does not pollute TotalAlloc delta.
+	cpuOpBefore := readCPUTicks()
 	var memBefore, memAfter runtime.MemStats
 	runtime.ReadMemStats(&memBefore)
 
-	cpuOpBefore := readCPUTicks()
 	t0 := time.Now()
 	token, err := h.benchmarkJWT.Sign(payload)
 	elapsed := time.Since(t0)
 	signMs := config.DurationToMs(elapsed)
+
+	runtime.ReadMemStats(&memAfter)
 	cpuOpAfter := readCPUTicks()
 
 	if err != nil {
 		return "", 0, BenchmarkRuntimeStats{}, err
 	}
-
-	runtime.ReadMemStats(&memAfter)
 
 	cpuDelta := cpuOpAfter - cpuOpBefore
 
@@ -485,21 +483,22 @@ func (h *BenchmarkHandler) signPure(algorithm string, usePerOpCPU bool) (float64
 		return 0, BenchmarkRuntimeStats{}, fmt.Errorf("benchmark algorithm not configured: %s", algorithm)
 	}
 
+	cpuOpBefore := readCPUTicks()
 	var memBefore, memAfter runtime.MemStats
 	runtime.ReadMemStats(&memBefore)
 
-	cpuOpBefore := readCPUTicks()
 	t0 := time.Now()
 	_, err := cfg.Method.Sign(pureSigningInput, cfg.SignKey)
 	elapsed := time.Since(t0)
 	signMs := config.DurationToMs(elapsed)
+
+	runtime.ReadMemStats(&memAfter)
 	cpuOpAfter := readCPUTicks()
 
 	if err != nil {
 		return 0, BenchmarkRuntimeStats{}, err
 	}
 
-	runtime.ReadMemStats(&memAfter)
 	stats := benchmarkRuntimeStats(memBefore, memAfter, elapsed, cpuOpAfter-cpuOpBefore, usePerOpCPU)
 
 	return signMs, stats, nil
@@ -576,11 +575,13 @@ func computeTimingStats(timings []float64) TimingStats {
 	avg := sum / float64(n)
 
 	var variance float64
-	for _, v := range sorted {
-		d := v - avg
-		variance += d * d
+	if n > 1 {
+		for _, v := range sorted {
+			d := v - avg
+			variance += d * d
+		}
+		variance /= float64(n - 1)
 	}
-	variance /= float64(n)
 
 	percentile := func(p float64) float64 {
 		if n == 1 {

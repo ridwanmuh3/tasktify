@@ -185,14 +185,14 @@ export const options = {
   },
   thresholds: {
     // All attack vectors must be blocked 100%.
-    attack_block_rate: ["rate>0.99"],
-    attack_block_rate_1_signature_tampering: ["rate>0.99"],
-    attack_block_rate_2_token_forgery: ["rate>0.99"],
-    attack_block_rate_3_algorithm_confusion: ["rate>0.99"],
-    attack_block_rate_4_none_algorithm: ["rate>0.99"],
-    attack_block_rate_5_payload_manipulation: ["rate>0.99"],
-    attack_block_rate_6_cross_algorithm_injection: ["rate>0.99"],
-    attack_block_rate_7_rs256_hs256_key_confusion: ["rate>0.99"],
+    attack_block_rate: ["rate==1"],
+    attack_block_rate_1_signature_tampering: ["rate==1"],
+    attack_block_rate_2_token_forgery: ["rate==1"],
+    attack_block_rate_3_algorithm_confusion: ["rate==1"],
+    attack_block_rate_4_none_algorithm: ["rate==1"],
+    attack_block_rate_5_payload_manipulation: ["rate==1"],
+    attack_block_rate_6_cross_algorithm_injection: ["rate==1"],
+    attack_block_rate_7_rs256_hs256_key_confusion: ["rate==1"],
   },
   setupTimeout: "120s",
 };
@@ -367,14 +367,18 @@ export default function (data) {
     );
   });
 
-  // ── #6 Cross-Algorithm Injection (PQC vs Classic) ──────────
+  // ── #6 Key-Bearing / Unsupported Header Injection (RFC 8725 §3.10) ─
   group("6_cross_algorithm_injection", () => {
-    for (const alg of ["RS256", "HS256", "ES256"]) {
-      const tags = { attack: "6_cross_algorithm_injection", alg };
-      // Classic alg header but FN-DSA signature → should be rejected
-      const forged = withHeader(token, { alg });
+    const headerCases = [
+      ["jku", { jku: "https://attacker.invalid/jwks.json" }],
+      ["kid", { kid: "../../keys/FNDSA-512_sk.pem" }],
+      ["typ", { typ: "rt+jwt" }],
+    ];
+    for (const [label, extra] of headerCases) {
+      const tags = { attack: "6_cross_algorithm_injection", header: label };
+      const forged = withHeader(token, extra);
       recordAttack(
-        `#6 Cross-Algorithm Injection (${alg}→FN-DSA)`,
+        `#6 Header Injection (${label})`,
         hitProtected(forged),
         blockRateCrossAlg,
         tags,
@@ -511,7 +515,7 @@ export function handleSummary(data) {
     let status;
     if (r === "N/A") {
       status = "N/A";
-    } else if (rVal >= 99.0) {
+    } else if (rVal >= 100.0) {
       status = "PROTECTED";
       totalProtected++;
     } else {

@@ -1,0 +1,588 @@
+{
+  "runs": 20,
+  "target": "FN-DSA-Precomputed-512",
+  "baseline": "FN-DSA-512",
+  "note": "Paired Wilcoxon signed-rank tests across all sweep runs with Holm-Bonferroni family-wise error adjustment. Stress refresh_avg is excluded from precomputed vs dynamic inference for historical 20-run sweeps because auth_service.RefreshToken silently fell back to dynamic FN-DSA-512 when both profiles shared one auth container.",
+  "comparisons": [
+    {
+      "label": "Pure signing avg (ms)",
+      "scope": "isolated",
+      "vus": null,
+      "metric": "pure_avg",
+      "precomp_median": 0.321,
+      "precomp_iqr": [
+        0.2933,
+        0.3778
+      ],
+      "dynamic_median": 0.436,
+      "dynamic_iqr": [
+        0.4203,
+        0.4725
+      ],
+      "median_improvement_pct": 26.38,
+      "n_runs": 20,
+      "n_nonzero": 20,
+      "wins": 20,
+      "ties": 0,
+      "losses": 0,
+      "w_plus": 210.0,
+      "w_minus": 0,
+      "w_stat": 0,
+      "p_value": 9.555744839077456e-05,
+      "rank_biserial_r": 1.0,
+      "hodges_lehmann_diff": 0.11475,
+      "boot_ci95_low": 0.0935,
+      "boot_ci95_high": 0.131,
+      "p_value_holm": 0.0013378042774708438
+    },
+    {
+      "label": "Pure signing p95 (ms)",
+      "scope": "isolated",
+      "vus": null,
+      "metric": "pure_p95",
+      "precomp_median": 0.4075,
+      "precomp_iqr": [
+        0.3575,
+        0.489
+      ],
+      "dynamic_median": 0.556,
+      "dynamic_iqr": [
+        0.5298,
+        0.5948
+      ],
+      "median_improvement_pct": 26.71,
+      "n_runs": 20,
+      "n_nonzero": 20,
+      "wins": 18,
+      "ties": 0,
+      "losses": 2,
+      "w_plus": 198.0,
+      "w_minus": 12.0,
+      "w_stat": 12.0,
+      "p_value": 0.0005538303768609225,
+      "rank_biserial_r": 0.8857,
+      "hodges_lehmann_diff": 0.13825,
+      "boot_ci95_low": 0.1005,
+      "boot_ci95_high": 0.1825,
+      "p_value_holm": 0.00443064301488738
+    },
+    {
+      "label": "Isolated access JWT avg (ms)",
+      "scope": "isolated",
+      "vus": null,
+      "metric": "access_avg",
+      "precomp_median": 0.329,
+      "precomp_iqr": [
+        0.314,
+        0.3575
+      ],
+      "dynamic_median": 0.4355,
+      "dynamic_iqr": [
+        0.411,
+        0.465
+      ],
+      "median_improvement_pct": 24.45,
+      "n_runs": 20,
+      "n_nonzero": 18,
+      "wins": 18,
+      "ties": 2,
+      "losses": 0,
+      "w_plus": 171.0,
+      "w_minus": 0,
+      "w_stat": 0,
+      "p_value": 0.00021409202584601856,
+      "rank_biserial_r": 1.0,
+      "hodges_lehmann_diff": 0.1055,
+      "boot_ci95_low": 0.081,
+      "boot_ci95_high": 0.1285,
+      "p_value_holm": 0.0025691043101522225
+    },
+    {
+      "label": "Isolated access JWT p95 (ms)",
+      "scope": "isolated",
+      "vus": null,
+      "metric": "access_p95",
+      "precomp_median": 0.424,
+      "precomp_iqr": [
+        0.394,
+        0.4463
+      ],
+      "dynamic_median": 0.561,
+      "dynamic_iqr": [
+        0.537,
+        0.59
+      ],
+      "median_improvement_pct": 24.42,
+      "n_runs": 20,
+      "n_nonzero": 20,
+      "wins": 17,
+      "ties": 0,
+      "losses": 3,
+      "w_plus": 188.0,
+      "w_minus": 22.0,
+      "w_stat": 22.0,
+      "p_value": 0.002070386531132618,
+      "rank_biserial_r": 0.7905,
+      "hodges_lehmann_diff": 0.142,
+      "boot_ci95_low": 0.117,
+      "boot_ci95_high": 0.1695,
+      "p_value_holm": 0.01035193265566309
+    },
+    {
+      "label": "Isolated refresh JWT avg (ms)",
+      "scope": "isolated",
+      "vus": null,
+      "metric": "refresh_avg",
+      "precomp_median": 0.33,
+      "precomp_iqr": [
+        0.3027,
+        0.355
+      ],
+      "dynamic_median": 0.4375,
+      "dynamic_iqr": [
+        0.4225,
+        0.4632
+      ],
+      "median_improvement_pct": 24.57,
+      "n_runs": 20,
+      "n_nonzero": 20,
+      "wins": 19,
+      "ties": 0,
+      "losses": 1,
+      "w_plus": 208.0,
+      "w_minus": 2.0,
+      "w_stat": 2.0,
+      "p_value": 0.0001299261003337393,
+      "rank_biserial_r": 0.981,
+      "hodges_lehmann_diff": 0.11625,
+      "boot_ci95_low": 0.0875,
+      "boot_ci95_high": 0.1405,
+      "p_value_holm": 0.001689039304338611
+    },
+    {
+      "label": "Isolated refresh JWT p95 (ms)",
+      "scope": "isolated",
+      "vus": null,
+      "metric": "refresh_p95",
+      "precomp_median": 0.428,
+      "precomp_iqr": [
+        0.3922,
+        0.4483
+      ],
+      "dynamic_median": 0.5715,
+      "dynamic_iqr": [
+        0.5488,
+        0.6058
+      ],
+      "median_improvement_pct": 25.11,
+      "n_runs": 20,
+      "n_nonzero": 20,
+      "wins": 18,
+      "ties": 0,
+      "losses": 2,
+      "w_plus": 195.0,
+      "w_minus": 15.0,
+      "w_stat": 15.0,
+      "p_value": 0.0008339489878162462,
+      "rank_biserial_r": 0.8571,
+      "hodges_lehmann_diff": 0.15075,
+      "boot_ci95_low": 0.123,
+      "boot_ci95_high": 0.1825,
+      "p_value_holm": 0.005837642914713723
+    },
+    {
+      "label": "Isolated CPU per token (ms)",
+      "scope": "isolated",
+      "vus": null,
+      "metric": "cpu_per_tok",
+      "precomp_median": 0.4,
+      "precomp_iqr": [
+        0.3125,
+        0.5
+      ],
+      "dynamic_median": 0.55,
+      "dynamic_iqr": [
+        0.45,
+        0.6
+      ],
+      "median_improvement_pct": 27.27,
+      "n_runs": 20,
+      "n_nonzero": 20,
+      "wins": 16,
+      "ties": 0,
+      "losses": 4,
+      "w_plus": 191.5,
+      "w_minus": 18.5,
+      "w_stat": 18.5,
+      "p_value": 0.0013027441556677018,
+      "rank_biserial_r": 0.8238,
+      "hodges_lehmann_diff": 0.15,
+      "boot_ci95_low": 0.075,
+      "boot_ci95_high": 0.225,
+      "p_value_holm": 0.007816464934006211
+    },
+    {
+      "label": "Stress 10VU access token_gen avg (ms)",
+      "scope": "stress",
+      "vus": 10,
+      "metric": "access_avg",
+      "precomp_median": 0.675,
+      "precomp_iqr": [
+        0.6342,
+        0.7127
+      ],
+      "dynamic_median": 0.793,
+      "dynamic_iqr": [
+        0.7515,
+        0.9118
+      ],
+      "median_improvement_pct": 14.88,
+      "n_runs": 20,
+      "n_nonzero": 20,
+      "wins": 19,
+      "ties": 0,
+      "losses": 1,
+      "w_plus": 202.0,
+      "w_minus": 8.0,
+      "w_stat": 8.0,
+      "p_value": 0.0003146666605308271,
+      "rank_biserial_r": 0.9238,
+      "hodges_lehmann_diff": 0.1295,
+      "boot_ci95_low": 0.082,
+      "boot_ci95_high": 0.167,
+      "p_value_holm": 0.003461333265839098
+    },
+    {
+      "label": "Stress 30VU access token_gen avg (ms)",
+      "scope": "stress",
+      "vus": 30,
+      "metric": "access_avg",
+      "precomp_median": 0.717,
+      "precomp_iqr": [
+        0.666,
+        0.818
+      ],
+      "dynamic_median": 0.8105,
+      "dynamic_iqr": [
+        0.7747,
+        1.131
+      ],
+      "median_improvement_pct": 11.54,
+      "n_runs": 20,
+      "n_nonzero": 20,
+      "wins": 18,
+      "ties": 0,
+      "losses": 2,
+      "w_plus": 201.0,
+      "w_minus": 9.0,
+      "w_stat": 9.0,
+      "p_value": 0.0003634818682017538,
+      "rank_biserial_r": 0.9143,
+      "hodges_lehmann_diff": 0.1745,
+      "boot_ci95_low": 0.077,
+      "boot_ci95_high": 0.2325,
+      "p_value_holm": 0.003461333265839098
+    },
+    {
+      "label": "Stress 50VU access token_gen avg (ms)",
+      "scope": "stress",
+      "vus": 50,
+      "metric": "access_avg",
+      "precomp_median": 0.721,
+      "precomp_iqr": [
+        0.6665,
+        0.8035
+      ],
+      "dynamic_median": 0.917,
+      "dynamic_iqr": [
+        0.835,
+        1.0972
+      ],
+      "median_improvement_pct": 21.37,
+      "n_runs": 20,
+      "n_nonzero": 20,
+      "wins": 18,
+      "ties": 0,
+      "losses": 2,
+      "w_plus": 202.0,
+      "w_minus": 8.0,
+      "w_stat": 8.0,
+      "p_value": 0.00031504696109016723,
+      "rank_biserial_r": 0.9238,
+      "hodges_lehmann_diff": 0.22025,
+      "boot_ci95_low": 0.1185,
+      "boot_ci95_high": 0.3185,
+      "p_value_holm": 0.003461333265839098
+    },
+    {
+      "label": "Stress 10VU login E2E avg (ms)",
+      "scope": "secondary",
+      "vus": 10,
+      "metric": "login_avg",
+      "precomp_median": 386.9645,
+      "precomp_iqr": [
+        383.895,
+        396.7903
+      ],
+      "dynamic_median": 395.699,
+      "dynamic_iqr": [
+        385.2175,
+        411.2495
+      ],
+      "median_improvement_pct": 2.21,
+      "n_runs": 20,
+      "n_nonzero": 20,
+      "wins": 12,
+      "ties": 0,
+      "losses": 8,
+      "w_plus": 139.0,
+      "w_minus": 71.0,
+      "w_stat": 71.0,
+      "p_value": 0.211064231877061,
+      "rank_biserial_r": 0.3238,
+      "hodges_lehmann_diff": 7.17425,
+      "boot_ci95_low": -6.924,
+      "boot_ci95_high": 19.677,
+      "p_value_holm": 0.844256927508244
+    },
+    {
+      "label": "Stress 30VU login E2E avg (ms)",
+      "scope": "secondary",
+      "vus": 30,
+      "metric": "login_avg",
+      "precomp_median": 1127.3305,
+      "precomp_iqr": [
+        1105.5117,
+        1160.6155
+      ],
+      "dynamic_median": 1138.6015,
+      "dynamic_iqr": [
+        1113.8347,
+        1173.079
+      ],
+      "median_improvement_pct": 0.99,
+      "n_runs": 20,
+      "n_nonzero": 20,
+      "wins": 13,
+      "ties": 0,
+      "losses": 7,
+      "w_plus": 127.0,
+      "w_minus": 83.0,
+      "w_stat": 83.0,
+      "p_value": 0.4221756739935653,
+      "rank_biserial_r": 0.2095,
+      "hodges_lehmann_diff": 15.8795,
+      "boot_ci95_low": -29.8455,
+      "boot_ci95_high": 44.618,
+      "p_value_holm": 1.0
+    },
+    {
+      "label": "Stress 50VU login E2E avg (ms)",
+      "scope": "secondary",
+      "vus": 50,
+      "metric": "login_avg",
+      "precomp_median": 1903.056,
+      "precomp_iqr": [
+        1844.393,
+        1968.1143
+      ],
+      "dynamic_median": 1900.423,
+      "dynamic_iqr": [
+        1812.4623,
+        1971.5528
+      ],
+      "median_improvement_pct": -0.14,
+      "n_runs": 20,
+      "n_nonzero": 20,
+      "wins": 9,
+      "ties": 0,
+      "losses": 11,
+      "w_plus": 92.0,
+      "w_minus": 118.0,
+      "w_stat": 92.0,
+      "p_value": 0.6407443182104053,
+      "rank_biserial_r": -0.1238,
+      "hodges_lehmann_diff": -10.799,
+      "boot_ci95_low": -51.403,
+      "boot_ci95_high": 24.192,
+      "p_value_holm": 1.0
+    },
+    {
+      "label": "Stress 50VU throughput (iter/s)",
+      "scope": "secondary",
+      "vus": 50,
+      "metric": "rps",
+      "precomp_median": 14.03,
+      "precomp_iqr": [
+        13.41,
+        14.43
+      ],
+      "dynamic_median": 13.95,
+      "dynamic_iqr": [
+        13.425,
+        14.31
+      ],
+      "median_improvement_pct": 0.57,
+      "n_runs": 20,
+      "n_nonzero": 20,
+      "wins": 11,
+      "ties": 0,
+      "losses": 9,
+      "w_plus": 115.5,
+      "w_minus": 94.5,
+      "w_stat": 94.5,
+      "p_value": 0.7088568965831904,
+      "rank_biserial_r": 0.1,
+      "hodges_lehmann_diff": 0.07,
+      "boot_ci95_low": -0.44,
+      "boot_ci95_high": 0.48,
+      "p_value_holm": 1.0
+    }
+  ],
+  "stress_littles_law_audit": [
+    {
+      "vus": 10,
+      "algorithm": "FN-DSA-Precomputed-512",
+      "reported_iter_per_s": 13.08,
+      "littles_law_steady_iter_per_s": 13.069,
+      "graceful_stop_inflation_pct": 0.09,
+      "approx_http_rps_3x": 39.21
+    },
+    {
+      "vus": 10,
+      "algorithm": "FN-DSA-512",
+      "reported_iter_per_s": 12.9,
+      "littles_law_steady_iter_per_s": 12.824,
+      "graceful_stop_inflation_pct": 0.59,
+      "approx_http_rps_3x": 38.47
+    },
+    {
+      "vus": 10,
+      "algorithm": "HS256",
+      "reported_iter_per_s": 13.55,
+      "littles_law_steady_iter_per_s": 13.543,
+      "graceful_stop_inflation_pct": 0.05,
+      "approx_http_rps_3x": 40.63
+    },
+    {
+      "vus": 10,
+      "algorithm": "RS256",
+      "reported_iter_per_s": 12.685,
+      "littles_law_steady_iter_per_s": 12.738,
+      "graceful_stop_inflation_pct": -0.42,
+      "approx_http_rps_3x": 38.21
+    },
+    {
+      "vus": 10,
+      "algorithm": "ES256",
+      "reported_iter_per_s": 13.465,
+      "littles_law_steady_iter_per_s": 13.47,
+      "graceful_stop_inflation_pct": -0.04,
+      "approx_http_rps_3x": 40.41
+    },
+    {
+      "vus": 10,
+      "algorithm": "EdDSA",
+      "reported_iter_per_s": 13.37,
+      "littles_law_steady_iter_per_s": 13.497,
+      "graceful_stop_inflation_pct": -0.94,
+      "approx_http_rps_3x": 40.49
+    },
+    {
+      "vus": 30,
+      "algorithm": "FN-DSA-Precomputed-512",
+      "reported_iter_per_s": 13.5,
+      "littles_law_steady_iter_per_s": 13.421,
+      "graceful_stop_inflation_pct": 0.59,
+      "approx_http_rps_3x": 40.26
+    },
+    {
+      "vus": 30,
+      "algorithm": "FN-DSA-512",
+      "reported_iter_per_s": 13.585,
+      "littles_law_steady_iter_per_s": 13.265,
+      "graceful_stop_inflation_pct": 2.41,
+      "approx_http_rps_3x": 39.79
+    },
+    {
+      "vus": 30,
+      "algorithm": "HS256",
+      "reported_iter_per_s": 13.865,
+      "littles_law_steady_iter_per_s": 13.484,
+      "graceful_stop_inflation_pct": 2.83,
+      "approx_http_rps_3x": 40.45
+    },
+    {
+      "vus": 30,
+      "algorithm": "RS256",
+      "reported_iter_per_s": 13.18,
+      "littles_law_steady_iter_per_s": 12.83,
+      "graceful_stop_inflation_pct": 2.73,
+      "approx_http_rps_3x": 38.49
+    },
+    {
+      "vus": 30,
+      "algorithm": "ES256",
+      "reported_iter_per_s": 13.75,
+      "littles_law_steady_iter_per_s": 13.492,
+      "graceful_stop_inflation_pct": 1.91,
+      "approx_http_rps_3x": 40.48
+    },
+    {
+      "vus": 30,
+      "algorithm": "EdDSA",
+      "reported_iter_per_s": 13.8,
+      "littles_law_steady_iter_per_s": 13.452,
+      "graceful_stop_inflation_pct": 2.58,
+      "approx_http_rps_3x": 40.36
+    },
+    {
+      "vus": 50,
+      "algorithm": "FN-DSA-Precomputed-512",
+      "reported_iter_per_s": 14.03,
+      "littles_law_steady_iter_per_s": 13.412,
+      "graceful_stop_inflation_pct": 4.61,
+      "approx_http_rps_3x": 40.24
+    },
+    {
+      "vus": 50,
+      "algorithm": "FN-DSA-512",
+      "reported_iter_per_s": 13.95,
+      "littles_law_steady_iter_per_s": 13.375,
+      "graceful_stop_inflation_pct": 4.3,
+      "approx_http_rps_3x": 40.13
+    },
+    {
+      "vus": 50,
+      "algorithm": "HS256",
+      "reported_iter_per_s": 14.315,
+      "littles_law_steady_iter_per_s": 13.812,
+      "graceful_stop_inflation_pct": 3.64,
+      "approx_http_rps_3x": 41.44
+    },
+    {
+      "vus": 50,
+      "algorithm": "RS256",
+      "reported_iter_per_s": 13.68,
+      "littles_law_steady_iter_per_s": 13.144,
+      "graceful_stop_inflation_pct": 4.08,
+      "approx_http_rps_3x": 39.43
+    },
+    {
+      "vus": 50,
+      "algorithm": "ES256",
+      "reported_iter_per_s": 14.23,
+      "littles_law_steady_iter_per_s": 13.608,
+      "graceful_stop_inflation_pct": 4.57,
+      "approx_http_rps_3x": 40.83
+    },
+    {
+      "vus": 50,
+      "algorithm": "EdDSA",
+      "reported_iter_per_s": 14.1,
+      "littles_law_steady_iter_per_s": 13.54,
+      "graceful_stop_inflation_pct": 4.13,
+      "approx_http_rps_3x": 40.62
+    }
+  ]
+}

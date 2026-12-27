@@ -9,10 +9,10 @@ Legend:
 - `EdDSA`: `#e34948`
 
 Captions:
-- Fig. 1: Isolated access-token generation latency. Metric: access_token_generation_avg_ms.
-- Fig. 2: Isolated access-token generation p95 latency. Metric: access_token_generation_p95_ms.
-- Fig. 3: Isolated refresh-token generation latency. Metric: refresh_token_generation_avg_ms.
-- Fig. 4: Isolated refresh-token generation p95 latency. Metric: refresh_token_generation_p95_ms.
+- Fig. 1: Isolated access-token generation latency (GC-free). Metric: access_token_generation_gc_free_avg_ms.
+- Fig. 2: Isolated access-token generation p95 latency (GC-free). Metric: access_token_generation_gc_free_p95_ms.
+- Fig. 3: Isolated refresh-token generation latency (GC-free). Metric: refresh_token_generation_gc_free_avg_ms.
+- Fig. 4: Isolated refresh-token generation p95 latency (GC-free). Metric: refresh_token_generation_gc_free_p95_ms.
 - Fig. 16: Isolated CPU time per token. Metric: cpu_time_per_token_avg_ms.
 - Fig. 14: Pure signing latency (GC-free). Metric: pure_signing_gc_free_avg_ms.
 - Fig. 17: Pure signing p95 latency (GC-free). Metric: pure_signing_gc_free_p95_ms.

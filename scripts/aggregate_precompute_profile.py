@@ -48,6 +48,11 @@ def aggregate(pattern: str, out_path: str) -> None:
         k: mean([r["rss_delta_kb_by_signers"][k] for r in runs]) for k in signer_counts
     }
 
+    build_mean = mean([r["build_median_ms"] for r in runs])
+    dyn_mean = mean([r["sign_dynamic_median_ms"] for r in runs])
+    pre_mean = mean([r["sign_precomputed_median_ms"] for r in runs])
+    saving_mean = mean([r["saving_per_signature_ms"] for r in runs])
+
     merged = {
         "_note": (
             f"Headline = mean of {len(runs)} independent run(s). persistent_bytes_per_key is "
@@ -61,11 +66,12 @@ def aggregate(pattern: str, out_path: str) -> None:
         "degree": first["degree"],
         "build_reps": first["build_reps"],
         "sign_reps": first["sign_reps"],
-        "build_mean_ms": mean([r["build_median_ms"] for r in runs]),
-        "sign_dynamic_mean_ms": mean([r["sign_dynamic_median_ms"] for r in runs]),
-        "sign_precomputed_mean_ms": mean([r["sign_precomputed_median_ms"] for r in runs]),
-        "saving_per_signature_mean_ms": mean([r["saving_per_signature_ms"] for r in runs]),
+        "build_mean_ms": build_mean,
+        "sign_dynamic_mean_ms": dyn_mean,
+        "sign_precomputed_mean_ms": pre_mean,
+        "saving_per_signature_mean_ms": saving_mean,
         "break_even_signatures_mean": mean(break_even),
+        "break_even_signatures_from_means": build_mean / saving_mean if saving_mean > 0 else 0.0,
         "break_even_signatures_stdev": sample_stdev(break_even),
         "break_even_signatures_range": [min(break_even), max(break_even)],
         "persistent_bytes_per_key": first["persistent_bytes_per_key"],

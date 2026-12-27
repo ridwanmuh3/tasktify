@@ -366,6 +366,7 @@ const stressSignClean = new Trend("stress_sign_clean", true);
 const stressSignDirty = new Trend("stress_sign_dirty", true);
 const stressSignNetwork = new Trend("stress_sign_network", true);
 const stressLoginDirty = new Trend("stress_login_dirty", true);
+const stressLoginTotal = new Counter("stress_login_total");
 const stressRefreshTokenGenerationClean = new Trend(
   "stress_refresh_token_generation_clean",
   true,
@@ -417,6 +418,7 @@ for (const alg of ALGORITHMS) {
       thresholds[`stress_sign_clean${tv}`] = [`p(95)<9999999`];
       thresholds[`stress_sign_network${tv}`] = [`p(95)<9999999`];
       thresholds[`stress_login_dirty${tv}`] = [`p(95)<9999999`];
+      thresholds[`stress_login_total${tv}`] = [`count>=0`];
       thresholds[`stress_refresh_token_generation_clean${tv}`] = [`p(95)<${b.actual}`];
       thresholds[`stress_refresh_dirty${tv}`] = [`p(95)<9999999`];
       thresholds[`stress_refresh_success${tv}`] = [`count>=0`];
@@ -993,6 +995,7 @@ export function runStress(data) {
     headers: jsonHdr,
   });
   stressLoginDirty.add(loginRes.timings.duration, tags);
+  stressLoginTotal.add(1, tags);
 
   let refreshToken = "";
   try {
@@ -1004,7 +1007,7 @@ export function runStress(data) {
   if (refreshToken) {
     const refreshRes = http.post(
       `${BASE}/api/auth/refresh`,
-      JSON.stringify({ refresh_token: refreshToken }),
+      JSON.stringify({ refresh_token: refreshToken, algorithm: alg.name }),
       { headers: jsonHdr },
     );
     stressRefreshDirty.add(refreshRes.timings.duration, tags);
@@ -1176,6 +1179,13 @@ export function handleSummary(data) {
     return ((blocked / total) * 100).toFixed(1) + "%";
   }
 
+  const uniquePorts = [...new Set(ALGORITHMS.map((a) => a.port))];
+  const endpointLabel = isMultiGateway
+    ? uniquePorts.length === 1
+      ? `${HOST_BASE}:${uniquePorts[0]}`
+      : `${HOST_BASE}:{${Math.min(...uniquePorts)}-${Math.max(...uniquePorts)}}`
+    : SINGLE_BASE;
+
   function buildAcademicResult() {
     const result = {
       generated_at: new Date().toISOString(),
@@ -1186,7 +1196,7 @@ export function handleSummary(data) {
           : ISOLATED_ONLY
             ? "Isolated only"
             : "Isolated + Stress + Attack",
-      endpoint: isMultiGateway ? `${HOST_BASE}:{5001-${5000 + ALGORITHMS.length}}` : SINGLE_BASE,
+      endpoint: endpointLabel,
       methodology: {
         primary_metric: "isolated_gc_free_token_generation",
         pure_signing_metric: "isolated_gc_free_pure_signing",
@@ -1568,10 +1578,9 @@ export function handleSummary(data) {
                     sd: isolatedTotalStdev,
                   }
                 : null,
-              overhead_avg_ms:
-                hasIsolatedJWT && isolatedTokenAvg != null && isolatedTotalAvg != null
-                  ? isolatedTotalAvg - isolatedTokenAvg
-                  : null,
+              overhead_avg_ms: hasIsolatedJWT
+                ? subtractOrNull(isolatedTokenAvg, isolatedPureAvg)
+                : null,
               jwt_issuance_over_pure_avg_ms: hasIsolatedJWT
                 ? subtractOrNull(isolatedTokenAvg, isolatedPureAvg)
                 : null,
@@ -1680,7 +1689,7 @@ export function handleSummary(data) {
         const benchmarkTokenFailed = getCount("stress_req_failed", alg.name, vusKey);
         const refreshSuccess = getCount("stress_refresh_success", alg.name, vusKey);
         const refreshFailed = getCount("stress_refresh_failed", alg.name, vusKey);
-        const loginTotal = stressStat("stress_login_dirty", "count") || 0;
+        const loginTotal = getCount("stress_login_total", alg.name, vusKey);
 
         if (
           benchmarkTokenSuccess + benchmarkTokenFailed + refreshSuccess + refreshFailed + loginTotal ===
@@ -2006,7 +2015,7 @@ export function handleSummary(data) {
 ${SEP}
   JWT GENERATION LATENCY STUDY  —  ${new Date().toISOString()}
   Mode      : ${ATTACK_ONLY ? "Attack only" : STRESS_ONLY ? "Stress only" : ISOLATED_ONLY ? "Isolated only" : "Isolated + Stress + Attack"}
-  Endpoint  : ${isMultiGateway ? `${HOST_BASE}:{5001-${5000 + ALGORITHMS.length}}` : SINGLE_BASE}
+  Endpoint  : ${endpointLabel}
 ${SEP}
 
   ── PRIMARY THESIS METRIC: ISOLATED GC-FREE JWT GENERATION (1 VU, ${ITERATIONS} iterations) ──

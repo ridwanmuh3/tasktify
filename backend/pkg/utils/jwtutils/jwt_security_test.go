@@ -223,3 +223,87 @@ func TestJWTUtilsIssuesConfiguredAudience(t *testing.T) {
 		t.Fatalf("self-issued token with audience rejected: %v", err)
 	}
 }
+
+func TestConformance_RejectsMissingExpAndEmptyJTI(t *testing.T) {
+	util, method := newSecurityTestJWT(t)
+
+	t.Run("missing exp rejected", func(t *testing.T) {
+		claims := baseSecurityClaims(TokenUseAccess)
+		claims.ExpiresAt = nil
+		token := signSecurityClaims(t, method, claims, nil)
+		if _, err := util.Parse(token); err == nil {
+			t.Fatal("signed token without exp claim was accepted")
+		}
+	})
+
+	t.Run("empty jti rejected", func(t *testing.T) {
+		claims := baseSecurityClaims(TokenUseAccess)
+		claims.ID = ""
+		token := signSecurityClaims(t, method, claims, nil)
+		if _, err := util.Parse(token); err == nil {
+			t.Fatal("signed token without jti claim was accepted")
+		}
+	})
+}
+
+func TestConformance_RejectsNonCanonicalBase64URL(t *testing.T) {
+	util, _ := newSecurityTestJWT(t)
+	validToken, err := util.Sign(&JWTPayload{
+		UserID:   uuid.New(),
+		Email:    "strict@example.test",
+		TokenUse: TokenUseAccess,
+	})
+	if err != nil {
+		t.Fatalf("sign failed: %v", err)
+	}
+	parts := strings.Split(validToken, ".")
+	// Flip a trailing non-canonical bit on a segment whose length mod 4 != 0.
+	// WithStrictDecoding must reject non-zero trailing bits (RFC 4648 §3.5).
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	mutated := false
+	for idx := 0; idx < 2; idx++ {
+		if len(parts[idx])%4 == 0 {
+			continue
+		}
+		last := parts[idx][len(parts[idx])-1]
+		pos := strings.IndexByte(alphabet, last)
+		if pos < 0 {
+			continue
+		}
+		altPos := pos ^ 1 // flips LSB trailing bit
+		parts[idx] = parts[idx][:len(parts[idx])-1] + string(alphabet[altPos])
+		mutated = true
+		break
+	}
+	if !mutated {
+		t.Skip("header and payload both aligned to 4-char boundary")
+	}
+	if _, err := util.Parse(strings.Join(parts, ".")); err == nil {
+		t.Fatal("non-canonical base64url segment accepted")
+	}
+}
+
+func TestConformance_DeterministicHeaderAlgResolution(t *testing.T) {
+	skey, vkey, err := fndsa.KeyGen(9, nil)
+	if err != nil {
+		t.Fatalf("keygen: %v", err)
+	}
+	signer, err := fndsa.NewPrecomputedSigner(skey)
+	if err != nil {
+		t.Fatalf("precompute: %v", err)
+	}
+	preMethod := &jwtlib.SigningMethodFNDSAPrecomputed{Name: jwtlib.AlgFNDSA512}
+	preMethod.SetPrecomputedSigner(signer)
+
+	util := NewMultiAlgJwtUtil("tasktify", "", 60, "FN-DSA-Precomputed-512", map[string]*AlgConfig{
+		"FN-DSA-512":             {Method: jwtlib.SigningMethodFN512, SignKey: skey, VerifyKey: vkey},
+		"FN-DSA-Precomputed-512": {Method: preMethod, SignKey: nil, VerifyKey: vkey},
+	}).(*multiAlgJwtUtil)
+
+	for i := 0; i < 100; i++ {
+		cfg, ok := util.configForHeaderAlg(jwtlib.AlgFNDSA512)
+		if !ok || cfg.Method != preMethod {
+			t.Fatalf("iter %d: expected deterministic defaultAlg selection (precomputed), got %T", i, cfg.Method)
+		}
+	}
+}

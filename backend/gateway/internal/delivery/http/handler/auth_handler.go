@@ -66,8 +66,13 @@ func (h *AuthHandler) RefreshToken(c fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, "invalid request body")
 	}
 
+	callCtx := c.Context()
+	if req.Algorithm != "" {
+		callCtx = metadata.AppendToOutgoingContext(callCtx, "x-signing-algorithm", req.Algorithm)
+	}
+
 	var trailer metadata.MD
-	resp, err := h.authClient.RefreshToken(c.Context(), &model.RefreshTokenRequest{
+	resp, err := h.authClient.RefreshToken(callCtx, &model.RefreshTokenRequest{
 		UserId:       req.UserID,
 		RefreshToken: req.RefreshToken,
 	}, grpc.Trailer(&trailer))

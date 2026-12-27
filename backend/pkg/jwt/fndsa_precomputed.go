@@ -38,9 +38,9 @@ func (m *SigningMethodFNDSAPrecomputed) Verify(signingString string, sig []byte,
 		return err
 	}
 
-	isValid := fndsa.Verify(fndsaKey, fndsa.DOMAIN_NONE, crypto.SHA3_256, []byte(signingString), sig)
+	isValid := fndsa.Verify(fndsaKey, fndsa.DOMAIN_NONE, crypto.Hash(0), []byte(signingString), sig)
 	if !isValid {
-		return newError("oqs/FN-DSA: verification error", ErrSignatureInvalid)
+		return newError("FN-DSA: verification error", ErrSignatureInvalid, ErrFNDSASignatureInvalid)
 	}
 
 	return nil
@@ -54,9 +54,9 @@ func (m *SigningMethodFNDSAPrecomputed) Sign(signingString string, key any) ([]b
 		return nil, err
 	}
 
-	signature, err := signer.Sign(rand.Reader, fndsa.DOMAIN_NONE, crypto.SHA3_256, []byte(signingString))
+	signature, err := signer.Sign(rand.Reader, fndsa.DOMAIN_NONE, crypto.Hash(0), []byte(signingString))
 	if err != nil {
-		return nil, newError("oqs/FN-DSA: signing error", err)
+		return nil, newError("FN-DSA: signing error", err)
 	}
 
 	return signature, nil
@@ -111,7 +111,7 @@ func (m *SigningMethodFNDSAPrecomputed) validatePublicKey(key []byte) error {
 	if err != nil {
 		return err
 	}
-	if len(key) == 0 || (key[0]&0xF0) != 0x00 || uint(key[0]&0x0F) != logn {
+	if len(key) != fndsa.VerifyingKeySize(logn) || (key[0]&0xF0) != 0x00 || uint(key[0]&0x0F) != logn {
 		return newError(fmt.Sprintf("FN-DSA public key does not match %s", m.Alg()), ErrInvalidKey)
 	}
 	return nil

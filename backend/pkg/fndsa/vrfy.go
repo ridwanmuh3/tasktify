@@ -83,7 +83,9 @@ func verify_inner(logn_min uint, logn_max uint, vkey []byte,
 
 	// t2 <- c = hashed message ("int" format)
 	hvk := hash_verifying_key(vkey)
-	hash_to_point(logn, nonce, hvk[:], ctx, id, data, t2)
+	if err := hash_to_point(logn, nonce, hvk[:], ctx, id, data, t2); err != nil {
+		return false
+	}
 	mqpoly_ext_to_int(logn, t2)
 
 	// t2 <- s1 = c - s2*h ("int" format)
@@ -93,6 +95,6 @@ func verify_inner(logn_min uint, logn_max uint, vkey []byte,
 	norm1 := mqpoly_sqnorm(logn, t2)
 
 	// Signature is acceptable if the total squared norm of (s1,s2) is
-	// low enough. We must take care of not overflowing.
-	return norm1 < -norm2 && mqpoly_sqnorm_is_acceptable(logn, norm1+norm2)
+	// low enough. We must take care of not overflowing (including norm2 == 0).
+	return norm1 <= ^norm2 && mqpoly_sqnorm_is_acceptable(logn, norm1+norm2)
 }

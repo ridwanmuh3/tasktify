@@ -27,14 +27,30 @@ func TestReportPrecomputeProfile(t *testing.T) {
 	}
 
 	const (
-		logn      = uint(9)
-		buildReps = 50
-		signReps  = 200
+		logn       = uint(9)
+		warmupReps = 10
+		buildReps  = 50
+		signReps   = 200
 	)
 
 	sk, vk, err := KeyGen(logn, nil)
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
+	}
+
+	// Warmup before timed build and sign loops so cold caches do not skew build/dyn.
+	data := []byte("break-even profiling message")
+	for i := 0; i < warmupReps; i++ {
+		ps, err := NewPrecomputedSigner(sk)
+		if err != nil {
+			t.Fatalf("warmup build: %v", err)
+		}
+		if _, err := Sign(nil, sk, DOMAIN_NONE, 0, data); err != nil {
+			t.Fatalf("warmup dynamic sign: %v", err)
+		}
+		if _, err := ps.Sign(nil, DOMAIN_NONE, 0, data); err != nil {
+			t.Fatalf("warmup precomputed sign: %v", err)
+		}
 	}
 
 	// Build (init) time: median of buildReps signer constructions.
@@ -52,25 +68,35 @@ func TestReportPrecomputeProfile(t *testing.T) {
 	buildMedianMs := medianF(buildNs) / 1e6
 
 	// Dynamic vs precomputed per-signature time: median of signReps each.
-	data := []byte("break-even profiling message")
+	// Verification runs after the timed loop so cache state stays symmetric.
+	dynSigs := make([][]byte, signReps)
 	dynNs := make([]float64, signReps)
 	for i := range dynNs {
 		start := time.Now()
-		if _, err := Sign(nil, sk, DOMAIN_NONE, 0, data); err != nil {
+		sig, err := Sign(nil, sk, DOMAIN_NONE, 0, data)
+		dynNs[i] = float64(time.Since(start).Nanoseconds())
+		if err != nil {
 			t.Fatalf("dynamic sign: %v", err)
 		}
-		dynNs[i] = float64(time.Since(start).Nanoseconds())
+		dynSigs[i] = sig
 	}
+	preSigs := make([][]byte, signReps)
 	preNs := make([]float64, signReps)
 	for i := range preNs {
 		start := time.Now()
 		sig, err := lastSigner.Sign(nil, DOMAIN_NONE, 0, data)
+		preNs[i] = float64(time.Since(start).Nanoseconds())
 		if err != nil {
 			t.Fatalf("precomputed sign: %v", err)
 		}
-		preNs[i] = float64(time.Since(start).Nanoseconds())
-		if !Verify(vk, DOMAIN_NONE, 0, data, sig) {
-			t.Fatalf("precomputed signature failed verification")
+		preSigs[i] = sig
+	}
+	for i := range dynSigs {
+		if !Verify(vk, DOMAIN_NONE, 0, data, dynSigs[i]) {
+			t.Fatalf("dynamic signature %d failed verification", i)
+		}
+		if !Verify(vk, DOMAIN_NONE, 0, data, preSigs[i]) {
+			t.Fatalf("precomputed signature %d failed verification", i)
 		}
 	}
 	dynMedianMs := medianF(dynNs) / 1e6
@@ -84,7 +110,12 @@ func TestReportPrecomputeProfile(t *testing.T) {
 		breakEven = buildMedianMs / saveMs
 	}
 
-	// Resident cost: RSS growth from holding 1/10/100 live signers.
+	// Resident cost: force GC before sampling baseline RSS so uncollected heap
+	// from the timing loops above does not produce negative RSS deltas.
+	dynSigs = nil
+	preSigs = nil
+	runtime.GC()
+	runtime.GC()
 	rssBaselineKB := readRSSkb()
 	rssByCount := map[string]float64{}
 	for _, count := range []int{1, 10, 100} {

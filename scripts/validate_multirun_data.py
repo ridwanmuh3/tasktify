@@ -121,8 +121,7 @@ def main() -> int:
     print(f"validating aggregate in {OUT_DIR}\n")
     runs = m.load_runs()
     by_file = {r["file"]: r for r in runs}
-    disk = sorted((Path(p) for p in glob.glob(str(ROOT / "result*.txt"))),
-                  key=lambda p: (len(p.name), p.name))
+    disk = m.result_report_paths()
 
     # 1. coverage
     missed = [p.name for p in disk if p.name not in by_file]

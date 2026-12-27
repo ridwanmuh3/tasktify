@@ -415,7 +415,11 @@ def welch_t_test(left: MetricData, right: MetricData) -> TestResult:
     if df_denominator == 0:
         return TestResult("welch_independent_t", statistic, None, "df unavailable")
     df = (left_var + right_var) ** 2 / df_denominator
-    p_value = 2 * min(student_t_cdf(statistic, df), 1 - student_t_cdf(statistic, df))
+    # Two-tailed Welch p-value directly via regularized incomplete beta
+    # I_{df/(df+t^2)}(df/2, 1/2), avoiding 1 - student_t_cdf(t) catastrophic
+    # cancellation for positive t > ~8.5.
+    x = df / (df + statistic * statistic)
+    p_value = regularized_beta(df / 2, 0.5, x)
     return TestResult("welch_independent_t", statistic, p_value, f"df={df:.2f}")
 
 

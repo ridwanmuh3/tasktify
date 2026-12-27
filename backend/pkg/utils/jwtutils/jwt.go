@@ -3,6 +3,7 @@ package jwtutils
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -63,6 +64,9 @@ func (c JWTClaims) Validate() error {
 	if c.Subject != c.UserID.String() {
 		return errors.New("sub claim must match user_id")
 	}
+	if c.ID == "" {
+		return errors.New("jti claim is required")
+	}
 	return nil
 }
 
@@ -83,6 +87,8 @@ func parserOptions(issuer, audience string, algs []string) []jwt.ParserOption {
 		jwt.WithValidMethods(algs),
 		jwt.WithIssuer(issuer),
 		jwt.WithIssuedAt(),
+		jwt.WithExpirationRequired(),
+		jwt.WithStrictDecoding(),
 	}
 	if audience != "" {
 		opts = append(opts, jwt.WithAudience(audience))
@@ -326,8 +332,17 @@ func (m *multiAlgJwtUtil) configForSignAlg(alg string) (*AlgConfig, bool) {
 }
 
 func (m *multiAlgJwtUtil) configForHeaderAlg(headerAlg string) (*AlgConfig, bool) {
-	for _, cfg := range m.configs {
-		if cfg.Method.Alg() == headerAlg {
+	if cfg, ok := m.configs[m.defaultAlg]; ok && cfg != nil && cfg.Method != nil && cfg.Method.Alg() == headerAlg {
+		return cfg, true
+	}
+	keys := make([]string, 0, len(m.configs))
+	for k := range m.configs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		cfg := m.configs[k]
+		if cfg != nil && cfg.Method != nil && cfg.Method.Alg() == headerAlg {
 			return cfg, true
 		}
 	}

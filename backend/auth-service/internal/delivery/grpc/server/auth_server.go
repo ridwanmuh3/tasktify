@@ -46,7 +46,13 @@ func (s *AuthServer) SignIn(ctx context.Context, request *model.SignInRequest) (
 }
 
 func (s *AuthServer) RefreshToken(ctx context.Context, request *model.RefreshTokenRequest) (*model.AuthResponse, error) {
-	accessToken, refreshToken, timings, runtimeStats, err := s.authService.RefreshToken(ctx, request.UserId, request.RefreshToken)
+	requestedAlg := ""
+	if md, ok := metadata.FromIncomingContext(ctx); ok {
+		if vals := md.Get("x-signing-algorithm"); len(vals) > 0 {
+			requestedAlg = vals[0]
+		}
+	}
+	accessToken, refreshToken, timings, runtimeStats, err := s.authService.RefreshTokenWithAlgorithm(ctx, request.UserId, request.RefreshToken, requestedAlg)
 	if err != nil {
 		return nil, err
 	}

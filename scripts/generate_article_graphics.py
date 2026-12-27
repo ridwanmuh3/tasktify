@@ -688,11 +688,13 @@ def write_data_csv(
                 continue
             iso = item["isolated"]
             pure_ms = iso["pure_signing_gc_free_ms"] or iso["pure_signing_ms"]
+            access_ms = iso.get("token_generation_gc_free_ms") or iso["token_generation_ms"]
+            refresh_ms = iso.get("refresh_token_generation_gc_free_ms") or iso["refresh_token_generation_ms"]
             rows = [
-                ("isolated", alg, "", "access_token_generation_avg", iso["token_generation_ms"]["avg"], "ms"),
-                ("isolated", alg, "", "access_token_generation_p95", iso["token_generation_ms"]["p95"], "ms"),
-                ("isolated", alg, "", "refresh_token_generation_avg", iso["refresh_token_generation_ms"]["avg"], "ms"),
-                ("isolated", alg, "", "refresh_token_generation_p95", iso["refresh_token_generation_ms"]["p95"], "ms"),
+                ("isolated", alg, "", "access_token_generation_avg", access_ms["avg"], "ms"),
+                ("isolated", alg, "", "access_token_generation_p95", access_ms["p95"], "ms"),
+                ("isolated", alg, "", "refresh_token_generation_avg", refresh_ms["avg"], "ms"),
+                ("isolated", alg, "", "refresh_token_generation_p95", refresh_ms["p95"], "ms"),
                 ("isolated", alg, "", "cpu_time_per_token_avg", iso["cpu_time_per_token_ms"]["avg"], "ms"),
                 ("pure_signing", alg, "", "pure_signing_gc_free_avg", pure_ms["avg"], "ms"),
                 ("pure_signing", alg, "", "pure_signing_gc_free_p95", pure_ms["p95"], "ms"),
@@ -831,43 +833,54 @@ def main() -> None:
     # if EMIT_PROFILE=1 hasn't been run — fig_18 is skipped in that case.
     fndsa_profile = load_fndsa_profile()
 
-    # Isolated: access/refresh token avg+p95, CPU per token.
+    # Isolated: access/refresh token avg+p95 (GC-free preferred to match
+    # methodology.primary_metric and statistical tests), CPU per token.
     isolated_specs = [
         (
             "fig_01_isolated_access_token_generation_avg_ms",
             "Fig. 1",
-            "Isolated access-token generation latency",
+            "Isolated access-token generation latency (GC-free)",
             "Average latency (ms)",
-            lambda item: item["isolated"]["token_generation_ms"]["avg"],
+            lambda item: (
+                item["isolated"].get("token_generation_gc_free_ms") or item["isolated"]["token_generation_ms"]
+            )["avg"],
             True,
-            "access_token_generation_avg_ms",
+            "access_token_generation_gc_free_avg_ms",
         ),
         (
             "fig_02_isolated_access_token_generation_p95_ms",
             "Fig. 2",
-            "Isolated access-token generation p95 latency",
+            "Isolated access-token generation p95 latency (GC-free)",
             "P95 latency (ms)",
-            lambda item: item["isolated"]["token_generation_ms"]["p95"],
+            lambda item: (
+                item["isolated"].get("token_generation_gc_free_ms") or item["isolated"]["token_generation_ms"]
+            )["p95"],
             True,
-            "access_token_generation_p95_ms",
+            "access_token_generation_gc_free_p95_ms",
         ),
         (
             "fig_03_isolated_refresh_token_generation_avg_ms",
             "Fig. 3",
-            "Isolated refresh-token generation latency",
+            "Isolated refresh-token generation latency (GC-free)",
             "Average latency (ms)",
-            lambda item: item["isolated"]["refresh_token_generation_ms"]["avg"],
+            lambda item: (
+                item["isolated"].get("refresh_token_generation_gc_free_ms")
+                or item["isolated"]["refresh_token_generation_ms"]
+            )["avg"],
             True,
-            "refresh_token_generation_avg_ms",
+            "refresh_token_generation_gc_free_avg_ms",
         ),
         (
             "fig_04_isolated_refresh_token_generation_p95_ms",
             "Fig. 4",
-            "Isolated refresh-token generation p95 latency",
+            "Isolated refresh-token generation p95 latency (GC-free)",
             "P95 latency (ms)",
-            lambda item: item["isolated"]["refresh_token_generation_ms"]["p95"],
+            lambda item: (
+                item["isolated"].get("refresh_token_generation_gc_free_ms")
+                or item["isolated"]["refresh_token_generation_ms"]
+            )["p95"],
             True,
-            "refresh_token_generation_p95_ms",
+            "refresh_token_generation_gc_free_p95_ms",
         ),
         (
             "fig_16_isolated_cpu_time_per_token_avg_ms",

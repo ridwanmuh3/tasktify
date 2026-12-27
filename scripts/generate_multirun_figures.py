@@ -161,11 +161,20 @@ def parse_report(path: Path) -> dict:
     return out
 
 
+def result_report_paths() -> list[Path]:
+    """Locate result*.txt sweep reports under results/ (preferred) or repo root."""
+    for base in (ROOT / "results", ROOT):
+        paths = sorted(
+            (Path(p) for p in glob.glob(str(base / "result*.txt"))),
+            key=lambda p: (len(p.name), p.name),
+        )
+        if paths:
+            return paths
+    return []
+
+
 def load_runs() -> list[dict]:
-    paths = sorted(
-        (Path(p) for p in glob.glob(str(ROOT / "result*.txt"))),
-        key=lambda p: (len(p.name), p.name),
-    )
+    paths = result_report_paths()
     runs = []
     for path in paths:
         run = parse_report(path)
@@ -535,7 +544,9 @@ def main() -> None:
         drawn = [(alg, tuple(v * scale for v in qs)) for alg, qs in stats]
         disclosure = EXTREME_NOTE if (EXTREME and speed) else None
         path = render_bar_figure(name, y_label, drawn, log_scale, disclosure, decimals)
-        wins, ties, total = win_rate(runs, lambda r, a: r["isolated"][a][metric])
+        wins, ties, total = win_rate(
+            runs, lambda r, a: r["isolated"][a][metric], higher_is_better
+        )
         tie_txt = f"{wins}/{total}" + (f" ({ties} tie)" if ties else "")
         figures.append({"name": name, "title": title, "file": path.name,
                         "precomp_wins": tie_txt})
