@@ -102,7 +102,8 @@ const STRESS_DURATION_S = 30;
 const STRESS_GAP_S = 20; // settle gap between stress scenarios
 const STRESS_THINK_TIME_S = 0.05;
 const STRESS_WARMUP_REQUESTS = 3;
-const ISOLATED_GAP_S = 5; // gap between isolated scenarios
+const ISOLATED_GAP_S = parseInt(__ENV.ISOLATED_GAP_S || "5", 10); // gap between isolated scenarios
+const ISOLATED_SLOT_S = parseInt(__ENV.ISOLATED_SLOT_S || "0", 10); // optional override for isolated slot duration
 const PHASE_GAP_S = 30; // settle gap between Phase 1 and Phase 2
 const ATTACK_ITERATIONS = parseInt(__ENV.ATTACK_ITERATIONS || "25", 10);
 const ATTACK_GAP_S = 5;
@@ -197,7 +198,9 @@ let startDelay = 0;
 if (RUN_ISOLATED) {
   for (const alg of RUN_ORDER) {
     // Conservative timeout: each signing iteration can take up to 1s for slow algs
-    const timeoutS = Math.max(60, Math.ceil(ITERATIONS * 0.01) + 30);
+    const timeoutS = ISOLATED_SLOT_S > 0
+      ? ISOLATED_SLOT_S
+      : Math.max(60, Math.ceil(ITERATIONS * 0.01) + 30);
     scenarios[`isolated_${alg.id}`] = {
       executor: "shared-iterations",
       vus: 1,
@@ -586,6 +589,11 @@ export function setup() {
         `Bring every benchmark service up and healthy before running; ` +
         `otherwise these algorithms produce zero-filled (not actual) results.`,
     );
+  }
+
+  if (!RUN_STRESS && !RUN_ATTACKS) {
+    console.log(`All ${ALGORITHMS.length} gateway(s) can sign. Skipping auth user registration (isolated-only mode).`);
+    return { user };
   }
 
   const firstAlg = ALGORITHMS[0];
