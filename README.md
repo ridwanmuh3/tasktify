@@ -100,7 +100,7 @@ Require `Authorization: Bearer <access_token>`.
 
 ## Requirements
 
-- Go `1.25.7`
+- Go `1.27.5`
 - Docker Compose
 - PostgreSQL `18-alpine` (in Compose)
 - k6 `0.50+`
